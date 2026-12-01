@@ -570,3 +570,29 @@ fn test_flexible_parameters_backward_compatibility() {
         assert_eq!(result_str, expected);
     });
 }
+
+/// `with_domain_lock` from a thread that already holds the runtime lock must
+/// run the closure rather than wait for the lock it holds. The nested call
+/// runs on a separate thread with a deadline, so a regression fails this test
+/// instead of hanging the whole test binary.
+#[test]
+fn test_nested_with_domain_lock() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let doubled = with_domain_lock(|cr| {
+            let inner = OCamlRuntime::with_domain_lock(|cr| twice(cr, 10));
+            // The outer handle still works after the nested call returns.
+            inner + twice(cr, 1)
+        });
+        done.send(doubled).unwrap();
+    });
+    match finished.recv_timeout(std::time::Duration::from_secs(30)) {
+        Ok(result) => assert_eq!(result, 22),
+        Err(_) => {
+            // The deadlocked thread still holds the runtime lock, so the
+            // other tests in this binary would hang too.
+            eprintln!("test_nested_with_domain_lock: nested with_domain_lock deadlocked");
+            std::process::exit(1);
+        }
+    }
+}

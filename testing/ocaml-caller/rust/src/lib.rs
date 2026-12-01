@@ -504,3 +504,32 @@ pub fn rust_executor_job_errors(
     });
     errors.to_ocaml(cr)
 }
+
+/// Calls `with_domain_lock` from inside an exported function, where this
+/// thread already holds the runtime lock, and returns `x + 1` computed there.
+///
+/// A watchdog thread ends the process if the nested call has not returned
+/// within 30 seconds, so a regression fails the test run instead of hanging
+/// it.
+#[ocaml_interop::export]
+pub fn rust_with_domain_lock_in_export(
+    cr: &mut OCamlRuntime,
+    x: OCaml<OCamlInt>,
+) -> OCaml<OCamlInt> {
+    let x: i64 = x.to_rust();
+    let (returned, watched) = std::sync::mpsc::channel::<()>();
+    thread::spawn(move || {
+        if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
+            watched.recv_timeout(time::Duration::from_secs(30))
+        {
+            eprintln!("rust_with_domain_lock_in_export: with_domain_lock deadlocked");
+            std::process::exit(1);
+        }
+    });
+    let result: i64 = OCamlRuntime::with_domain_lock(|cr| {
+        let incremented: OCaml<OCamlInt> = (x + 1).to_ocaml(cr);
+        incremented.to_rust()
+    });
+    returned.send(()).unwrap();
+    result.to_ocaml(cr)
+}

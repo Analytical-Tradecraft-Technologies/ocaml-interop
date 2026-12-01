@@ -136,10 +136,20 @@ impl OCamlRuntime {
     /// Run f with the OCaml lock held (enter / leave automatically).
     ///
     /// This is a blocking call that will wait until the OCaml runtime is available.
+    ///
+    /// If the calling thread already holds the lock (inside an exported
+    /// function, an [`OCamlExecutor`](crate::OCamlExecutor) job, or another
+    /// `with_domain_lock`), `f` runs straight away and the lock stays held
+    /// afterwards. As with any re-entry, an allocation in `f` can invalidate
+    /// unrooted [`OCaml`] values from the enclosing scope.
     pub fn with_domain_lock<F, T>(f: F) -> T
     where
         F: FnOnce(&mut Self) -> T,
     {
+        if holds_runtime_lock() {
+            // Taking the lock again would wait for this same thread forever.
+            return f(unsafe { internal::recover_runtime_handle_mut() });
+        }
         let mut lock = OCamlDomainLock::new();
         f(&mut lock)
     }
@@ -153,6 +163,18 @@ impl Drop for OCamlRuntimeStartupGuard {
             ocaml_sys::caml_shutdown();
         }
     }
+}
+
+/// Whether the calling thread holds its OCaml domain's runtime lock.
+///
+/// OCaml 5 sets the thread-local `Caml_state` when a thread acquires its
+/// domain lock and clears it when the thread releases it
+/// (`caml_acquire_domain_lock` and `caml_release_domain_lock` in
+/// runtime/domain.c). Both the runtime's own blocking sections and systhreads'
+/// go through those two functions, so a non-null `Caml_state` means the lock
+/// is held. Threads that never registered with OCaml see null.
+fn holds_runtime_lock() -> bool {
+    unsafe { !ocaml_sys::caml_sys_get_domain_state().is_null() }
 }
 
 struct OCamlBlockingSection;

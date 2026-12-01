@@ -74,6 +74,7 @@ module Rust = struct
   external panic_while_releasing_lock : string -> bool -> unit = "rust_panic_while_releasing_lock"
   external release_with_pending_signal : unit -> unit = "rust_release_with_pending_signal"
   external release_completed : unit -> bool = "rust_release_completed"
+  external with_domain_lock_in_export : int -> int = "rust_with_domain_lock_in_export"
   external executor_create : unit -> unit = "rust_executor_create"
   external executor_run : unit -> unit = "rust_executor_run"
   external executor_close : unit -> unit = "rust_executor_close"
@@ -230,6 +231,13 @@ let test_byte_function () =
   let expected = 1 + 2 + 3 + 4 + 5 + 6 + 7 in
   let result = Rust.rust_rust_add_7ints 1 2 3 4 5 6 7 in
   Alcotest.(check int) "Call a bytecode function" expected result
+
+(* An exported function already holds the runtime lock, so with_domain_lock
+   inside it must run its closure instead of waiting for that lock. *)
+let test_with_domain_lock_in_export () =
+  Alcotest.(check int)
+    "with_domain_lock inside an export returns" 42
+    (Rust.with_domain_lock_in_export 41)
 
 let test_rust_panic_with_message () =
   let panic_message_from_ocaml = "This is a custom panic message" in
@@ -390,6 +398,8 @@ let () =
           test_case "Rust.rust_rust_add_7ints" `Quick test_byte_function;
           test_case "Rust.rust_should_panic_with_message" `Quick test_rust_panic_with_message;
           test_case "Rust.panic_while_releasing_lock" `Quick test_panic_while_releasing_lock;
+          test_case "with_domain_lock inside an export" `Quick
+            test_with_domain_lock_in_export;
         ] );
     ];
   Rust.tests_teardown ()
