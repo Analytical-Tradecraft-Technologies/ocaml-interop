@@ -412,29 +412,24 @@ fn submit_square(executor: &OCamlExecutor, i: i64) -> OCamlJob<i64> {
     })
 }
 
-/// Squares `0..n` on `n` threads that are not registered with OCaml, each
-/// blocking on `OCamlJob::wait`. The runtime lock is released while those
-/// threads run, so the executor's worker thread can take it.
-#[ocaml_interop::export]
-pub fn rust_executor_square_from_threads(
-    cr: &mut OCamlRuntime,
-    n: OCaml<OCamlInt>,
-) -> OCaml<OCamlList<OCamlInt>> {
-    let n: i64 = n.to_rust();
+/// Squares `0..n` through the executor on `n` threads that are not registered
+/// with OCaml, each getting its job's result with `wait`. The runtime lock is
+/// released while those threads run, so the executor's worker thread can take
+/// it.
+fn square_on_threads(cr: &mut OCamlRuntime, n: i64, wait: fn(OCamlJob<i64>) -> i64) -> Vec<i64> {
     let executor = executor();
-    let squares: Vec<i64> = cr.releasing_runtime(|| {
+    cr.releasing_runtime(|| {
         let threads: Vec<_> = (0..n)
             .map(|i| {
                 let executor = executor.clone();
-                thread::spawn(move || submit_square(&executor, i).wait().unwrap())
+                thread::spawn(move || wait(submit_square(&executor, i)))
             })
             .collect();
         threads
             .into_iter()
             .map(|thread| thread.join().unwrap())
             .collect()
-    });
-    squares.to_ocaml(cr)
+    })
 }
 
 /// Polls `future` to completion on the current thread, parking between polls.
@@ -459,28 +454,24 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-/// Like `rust_executor_square_from_threads`, but each thread awaits the job
-/// as a `Future` instead of blocking on `wait`.
+/// Squares `0..n` from unregistered threads that block on `OCamlJob::wait`.
+#[ocaml_interop::export]
+pub fn rust_executor_square_from_threads(
+    cr: &mut OCamlRuntime,
+    n: OCaml<OCamlInt>,
+) -> OCaml<OCamlList<OCamlInt>> {
+    let n: i64 = n.to_rust();
+    square_on_threads(cr, n, |job| job.wait().unwrap()).to_ocaml(cr)
+}
+
+/// Squares `0..n` from unregistered threads that await each job as a `Future`.
 #[ocaml_interop::export]
 pub fn rust_executor_square_async(
     cr: &mut OCamlRuntime,
     n: OCaml<OCamlInt>,
 ) -> OCaml<OCamlList<OCamlInt>> {
     let n: i64 = n.to_rust();
-    let executor = executor();
-    let squares: Vec<i64> = cr.releasing_runtime(|| {
-        let threads: Vec<_> = (0..n)
-            .map(|i| {
-                let executor = executor.clone();
-                thread::spawn(move || block_on(submit_square(&executor, i)).unwrap())
-            })
-            .collect();
-        threads
-            .into_iter()
-            .map(|thread| thread.join().unwrap())
-            .collect()
-    });
-    squares.to_ocaml(cr)
+    square_on_threads(cr, n, |job| block_on(job).unwrap()).to_ocaml(cr)
 }
 
 /// Returns the errors of a job that panics in Rust and of a job whose OCaml
