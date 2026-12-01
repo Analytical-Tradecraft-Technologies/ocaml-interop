@@ -1,0 +1,54 @@
+name: Duplicate code
+
+# Fails a pull request that adds duplicated code. Only the lines the pull
+# request adds are gated, so duplication already on master never fails it.
+# Pushes to master have no diff to gate, so this runs for pull requests only.
+#
+# deslop (https://github.com/Nimblesite/Deslop, MIT) matches syntax trees with
+# tree-sitter. It covers the Rust code here; it has no OCaml grammar, so the
+# OCaml files are not scanned.
+on:
+  pull_request:
+    branches: [ master ]
+
+permissions:
+  contents: read
+
+jobs:
+  deslop:
+    runs-on: ubuntu-latest
+    env:
+      DESLOP_VERSION: 0.46.0
+      # From the release's SHA256SUMS. Update together with DESLOP_VERSION.
+      DESLOP_SHA256: ee8da5e2d0a8ab586cf71a5a2f05f9a8c2a2aacde196aee76b5a9c92631d31ee
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The pull request's merge commit and its first parent, the tip of
+          # the base branch, so `HEAD^1..HEAD` is exactly what would merge.
+          fetch-depth: 2
+      - name: Install deslop
+        run: |
+          archive="deslop-${DESLOP_VERSION}-linux-x64.tar.gz"
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/Nimblesite/Deslop/releases/download/v${DESLOP_VERSION}/$archive"
+          echo "${DESLOP_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/deslop"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/deslop"
+          binary=$(find "$RUNNER_TEMP/deslop" -type f -name deslop)
+          test -x "$binary"
+          dirname "$binary" >> "$GITHUB_PATH"
+      - name: Check for duplication added by this pull request
+        run: |
+          git diff HEAD^1 HEAD > "$RUNNER_TEMP/pull-request.diff"
+          status=0
+          deslop . \
+            --diff "$RUNNER_TEMP/pull-request.diff" --only-changed --fail-over 0 \
+            --no-incremental --output "$RUNNER_TEMP/deslop-report" \
+            --nohtml --nojson --no-color --log-to-console --log-level warn \
+            || status=$?
+          if [ "$status" -ne 0 ]; then
+            cat "$RUNNER_TEMP/deslop-report.txt" || true
+          fi
+          exit "$status"
