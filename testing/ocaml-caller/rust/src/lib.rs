@@ -6,7 +6,10 @@ use ocaml_interop::{
     OCamlFloatArray, OCamlInt, OCamlInt32, OCamlInt64, OCamlList, OCamlRuntime, OCamlUniformArray,
     ToOCaml,
 };
-use std::{thread, time};
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    thread, time,
+};
 
 #[derive(FromOCaml)]
 enum Movement {
@@ -317,4 +320,31 @@ pub fn rust_panic_while_releasing_lock(
             println!("Rust: Executing normally while lock is released.");
         }
     });
+}
+
+/// Set by `rust_release_with_pending_signal` after it has re-acquired the
+/// runtime lock, so OCaml can tell whether that Rust frame ran to completion.
+static RELEASE_COMPLETED: AtomicBool = AtomicBool::new(false);
+
+/// Leaves SIGUSR1 pending, then releases and re-acquires the runtime lock.
+///
+/// `libc::raise` only runs OCaml's C-level signal handler, which records the
+/// signal; the OCaml handler cannot run before a poll point. If releasing the
+/// lock ran pending handlers, a raising handler would jump over this frame and
+/// `RELEASE_COMPLETED` would stay false.
+#[ocaml_interop::export]
+pub fn rust_release_with_pending_signal(cr: &mut OCamlRuntime, _unit: OCaml<()>) {
+    RELEASE_COMPLETED.store(false, Ordering::SeqCst);
+    // SAFETY: `raise` has no memory-safety preconditions; the OCaml test has
+    // installed a handler for SIGUSR1 before calling this function.
+    let status = unsafe { libc::raise(libc::SIGUSR1) };
+    assert_eq!(status, 0, "raise(SIGUSR1) failed");
+    cr.releasing_runtime(|| ());
+    RELEASE_COMPLETED.store(true, Ordering::SeqCst);
+}
+
+/// Reports whether the last `rust_release_with_pending_signal` call returned.
+#[ocaml_interop::export]
+pub fn rust_release_completed(cr: &mut OCamlRuntime, _unit: OCaml<()>) -> OCaml<bool> {
+    RELEASE_COMPLETED.load(Ordering::SeqCst).to_ocaml(cr)
 }
