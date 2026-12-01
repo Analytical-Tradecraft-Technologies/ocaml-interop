@@ -25,7 +25,7 @@ jobs:
         env:
           DOCS_RS: "1"
         run: |
-          cargo +nightly rustdoc --lib \
+          cargo +nightly rustdoc --locked --lib \
             -Zrustdoc-map \
             --no-default-features \
             --features "without-ocamlopt"
