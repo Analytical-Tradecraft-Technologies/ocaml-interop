@@ -1,0 +1,31 @@
+# Check at 07:00 Sydney every calendar day. A release must be three days old
+# before Dependabot proposes it, so a yanked or broken release has time to be
+# withdrawn first.
+#
+# No dependencies are grouped. Each one here is released on its own schedule
+# (ocaml-sys and ocaml-boxroot-sys come from different projects, and syn,
+# quote, proc-macro2 and heck are versioned independently), so each update
+# gets its own PR. Add a group only for crates or actions that must move
+# together, such as several crates from one release train.
+version: 2
+updates:
+  # The root workspace covers every member crate, including the test and
+  # example crates. The dune-Cargo.toml copies used by the OCaml-driven builds
+  # are not Cargo manifests, so Dependabot does not read them.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: cron
+      cronjob: "0 7 * * *"
+      timezone: Australia/Sydney
+    cooldown:
+      default-days: 3
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: cron
+      cronjob: "0 7 * * *"
+      timezone: Australia/Sydney
+    cooldown:
+      default-days: 3
