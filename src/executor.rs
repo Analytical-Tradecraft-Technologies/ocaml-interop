@@ -1,6 +1,3 @@
-// Copyright (c) Viable Systems and TezEdge Contributors
-// SPDX-License-Identifier: MIT
-
 //! Runs OCaml code for threads that must not enter the OCaml runtime.
 //!
 //! Some threads should never take the OCaml runtime lock. An async runtime's
