@@ -232,13 +232,6 @@ let test_byte_function () =
   let result = Rust.rust_rust_add_7ints 1 2 3 4 5 6 7 in
   Alcotest.(check int) "Call a bytecode function" expected result
 
-(* An exported function already holds the runtime lock, so with_domain_lock
-   inside it must run its closure instead of waiting for that lock. *)
-let test_with_domain_lock_in_export () =
-  Alcotest.(check int)
-    "with_domain_lock inside an export returns" 42
-    (Rust.with_domain_lock_in_export 41)
-
 let test_rust_panic_with_message () =
   let panic_message_from_ocaml = "This is a custom panic message" in
   Alcotest.check_raises "Rust function panics with a specific message when bool is true"
@@ -348,6 +341,13 @@ let test_executor () =
         "An OCaml exception in a job is reported" true
         (Base.String.is_substring raised ~substring:"executor_fail called"))
 
+(* An exported function already holds the runtime lock, so with_domain_lock
+   inside it must run its closure instead of waiting for that lock. *)
+let test_with_domain_lock_in_export () =
+  Alcotest.(check int)
+    "with_domain_lock inside an export returns" 42
+    (Rust.with_domain_lock_in_export 41)
+
 (* Sleeps on the Rust thread without releasing the OCaml runtime lock *)
 let test_regular_section () =
   let before = Unix.gettimeofday () in
@@ -386,6 +386,8 @@ let () =
           test_case "Rust.make_error" `Quick test_make_error;
           test_case "Rust.sleep_releasing" `Quick test_blocking_section;
           test_case "Rust.sleep" `Quick test_regular_section;
+          test_case "with_domain_lock inside an export" `Quick
+            test_with_domain_lock_in_export;
           test_case "Rust.release_with_pending_signal" `Quick
             test_release_defers_pending_signal;
           test_case "OCamlExecutor" `Quick test_executor;
@@ -398,8 +400,6 @@ let () =
           test_case "Rust.rust_rust_add_7ints" `Quick test_byte_function;
           test_case "Rust.rust_should_panic_with_message" `Quick test_rust_panic_with_message;
           test_case "Rust.panic_while_releasing_lock" `Quick test_panic_while_releasing_lock;
-          test_case "with_domain_lock inside an export" `Quick
-            test_with_domain_lock_in_export;
         ] );
     ];
   Rust.tests_teardown ()
