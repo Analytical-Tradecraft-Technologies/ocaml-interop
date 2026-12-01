@@ -45,14 +45,14 @@ jobs:
             echo '[build]' >> "$CARGO_HOME/config.toml"
             echo 'rustflags = ["-C", "link-args=-Wl,-undefined,dynamic_lookup"]' >> "$CARGO_HOME/config.toml"
       - name: build
-        run: cargo build
+        run: cargo build --locked
       - name: test
-        run: cargo test
+        run: cargo test --locked
       - name: Test derive crate
-        run: cargo test -p ocaml-interop-derive
+        run: cargo test --locked -p ocaml-interop-derive
       - run: opam install dune alcotest base
       - name: Rust caller test
-        run: cargo test -p rust-caller
+        run: cargo test --locked -p rust-caller
       - name: Build OCaml caller
         run: cd testing/ocaml-caller; opam exec -- dune build -j 1
       - name: OCaml caller test

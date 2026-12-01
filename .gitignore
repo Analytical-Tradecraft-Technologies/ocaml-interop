@@ -1,5 +1,9 @@
 target
+# Only the root workspace's lockfile is tracked. The dune-driven test and
+# example crates build as separate workspaces inside _build, and their
+# lockfiles stay untracked.
 Cargo.lock
+!/Cargo.lock
 *.cm[ix]
 *.o
 .merlin
