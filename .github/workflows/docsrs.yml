@@ -4,6 +4,8 @@ on:
   push:
     branches: [ main, master ]
   pull_request:
+  # Runs the same check on each merge queue entry before it lands.
+  merge_group:
 
 jobs:
   docsrs:
