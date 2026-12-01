@@ -14,10 +14,10 @@ jobs:
         os: [macos-latest, ubuntu-latest]
         ocaml-version: ["5.3.0"]
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - name: OCaml/Opam cache
         id: ocaml-interop-opam-cache
-        uses: actions/cache@v3
+        uses: actions/cache@v4
         with:
           path: "~/.opam"
           key: ${{ matrix.os }}-${{ matrix.ocaml-version }}
@@ -26,37 +26,31 @@ jobs:
         with:
           ocaml-compiler: ${{ matrix.ocaml-version }}
       - name: Set Opam env
-        run: opam env | tr '\n' ' ' >> $GITHUB_ENV
+        run: opam env | tr '\n' ' ' >> "$GITHUB_ENV"
       - name: Add Opam switch to PATH
-        run: opam var bin >> $GITHUB_PATH
+        run: opam var bin >> "$GITHUB_PATH"
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
-      - name: Setttings for cargo in OSX
+      # The test cdylibs leave OCaml runtime symbols for the final link, which
+      # macOS refuses by default. Current macOS images install Rust through
+      # Homebrew's rustup, so the Cargo home directory may not exist yet.
+      - name: Settings for cargo on macOS
         if: runner.os == 'macOS'
         run: |
-            echo '[build]' >> ~/.cargo/config
-            echo 'rustflags = ["-C", "link-args=-Wl,-undefined,dynamic_lookup"]' >> ~/.cargo/config
+            mkdir -p "$CARGO_HOME"
+            echo '[build]' >> "$CARGO_HOME/config.toml"
+            echo 'rustflags = ["-C", "link-args=-Wl,-undefined,dynamic_lookup"]' >> "$CARGO_HOME/config.toml"
       - name: build
-        uses: actions-rs/cargo@v1
-        with:
-          command: build
+        run: cargo build
       - name: test
-        uses: actions-rs/cargo@v1
-        with:
-          command: test
+        run: cargo test
       - name: Test derive crate
-        uses: actions-rs/cargo@v1
-        with:
-          command: test
-          args: -p ocaml-interop-derive
+        run: cargo test -p ocaml-interop-derive
       - run: opam install dune alcotest base
       - name: Rust caller test
-        uses: actions-rs/cargo@v1
-        with:
-          command: test
-          args: -p rust-caller
+        run: cargo test -p rust-caller
       - name: Build OCaml caller
         run: cd testing/ocaml-caller; opam exec -- dune build -j 1
       - name: OCaml caller test
