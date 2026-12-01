@@ -1,0 +1,14 @@
+# Settings for the duplicate-code check (.github/workflows/deslop.yml).
+
+[defaults]
+# Boxroot's C, vendored from the ocaml-boxroot-sys crate (see c/README.md).
+# It stays byte-identical to upstream apart from c/boxroot-windows.patch, so
+# duplication inside it is not ours to change.
+exclude = [
+  "c/lib/boxroot.c",
+  "c/lib/boxroot.h",
+  "c/lib/ocaml_hooks.c",
+  "c/lib/ocaml_hooks.h",
+  "c/lib/platform.c",
+  "c/lib/platform.h",
+]
