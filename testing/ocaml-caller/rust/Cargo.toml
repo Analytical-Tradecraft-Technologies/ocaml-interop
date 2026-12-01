@@ -9,5 +9,12 @@ publish = false
 crate-type = ["staticlib", "cdylib"]
 
 [dependencies]
-ocaml-interop = { path = "../../.." }
+ocaml-interop = { path = "../../..", default-features = false }
 libc = "0.2"
+
+[features]
+# The default build bundles Boxroot's C and reads the installed OCaml, which
+# the dune rule relies on. The build-once CI job turns it off and adds
+# `ocaml-interop/without-ocamlopt`, so the Rust archive is built without OCaml
+# and the C parts are compiled separately for each OCaml version.
+default = ["ocaml-interop/default"]
