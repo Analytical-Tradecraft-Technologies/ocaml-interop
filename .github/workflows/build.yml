@@ -11,10 +11,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        # macos-latest now resolves to the macOS 26 image, whose jobs waited
-        # 5-15 minutes for a runner on this repository; macOS 15 jobs in the
-        # same organization start within seconds.
-        os: [macos-15, ubuntu-latest]
+        os: [macos-latest, ubuntu-latest]
         ocaml-version: ["5.3.0"]
     steps:
       - uses: actions/checkout@v4
