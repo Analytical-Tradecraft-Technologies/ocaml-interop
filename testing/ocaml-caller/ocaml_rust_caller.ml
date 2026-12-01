@@ -281,6 +281,8 @@ let test_blocking_section () =
    because its exception would jump over the Rust frame. It still runs once
    control is back in OCaml. *)
 let test_release_defers_pending_signal () =
+  (* Windows has no SIGUSR1. *)
+  if Sys.win32 then Alcotest.skip ();
   let handled = ref false in
   let previous =
     Sys.signal Sys.sigusr1

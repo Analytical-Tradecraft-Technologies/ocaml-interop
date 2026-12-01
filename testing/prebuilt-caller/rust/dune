@@ -1,0 +1,9 @@
+; The prebuilt Rust archive, linked with the C that ocaml_interop_c compiles
+; for this OCaml version.
+
+(library
+ (name callable_rust)
+ (libraries ocaml_interop_c)
+ (foreign_archives callable_rust)
+ (c_library_flags
+  (:include native_libs.sexp)))

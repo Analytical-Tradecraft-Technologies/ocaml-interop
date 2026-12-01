@@ -5,10 +5,10 @@ name: Build Rust once (one platform)
 #
 # `rust` builds the library that the OCaml-caller tests call, on a runner with
 # no OCaml installed, using `without-ocamlopt` so Cargo never runs an OCaml
-# compiler. It ships that archive together with Boxroot's C and the ocaml-sys
-# helper C, which read OCaml's headers and so must be compiled per version.
-# Each `ocaml` job compiles that C with its own compiler and links the same
-# archive into the OCaml-caller test suite.
+# compiler. Each `ocaml` job links that same archive into the OCaml-caller test
+# suite through the `ocaml_interop_c` library (c/lib), which compiles Boxroot
+# and the ocaml-sys helpers for its own compiler; see
+# testing/prebuilt-caller/README.md.
 on:
   workflow_call:
     inputs:
@@ -20,6 +20,11 @@ on:
         description: JSON array of OCaml compiler versions to link against.
         required: true
         type: string
+      rust-target:
+        description: Rust target triple to build for; empty for the runner's own.
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -38,6 +43,7 @@ jobs:
         uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
+          targets: ${{ inputs.rust-target }}
       - name: Check that no OCaml compiler is installed
         run: |
           if command -v ocamlopt; then
@@ -45,16 +51,21 @@ jobs:
             exit 1
           fi
       - name: Build the OCaml-caller library without OCaml
+        env:
+          RUST_TARGET: ${{ inputs.rust-target }}
         run: |
           # --color never: the setup action turns colour on for every cargo
           # command, and the native-static-libs line read below must be plain.
           cargo rustc --color never --locked --release -p callable_rust --lib --crate-type staticlib \
             --no-default-features --features ocaml-interop/without-ocamlopt \
+            ${RUST_TARGET:+--target "$RUST_TARGET"} \
             -- --print native-static-libs 2>&1 | tee "$RUNNER_TEMP/rustc.log"
-      - name: Collect the archive and the per-version C sources
+      - name: Collect the archive and its link flags
+        env:
+          RUST_TARGET: ${{ inputs.rust-target }}
         run: |
           mkdir dist
-          cp target/release/libcallable_rust.a dist/
+          cp "target/${RUST_TARGET:+$RUST_TARGET/}release/libcallable_rust.a" dist/
           # The system libraries the archive needs at the final link.
           sed -n 's/.*native-static-libs: //p' "$RUNNER_TEMP/rustc.log" | head -n 1 \
             > dist/native-static-libs
@@ -63,16 +74,8 @@ jobs:
             echo "native-static-libs contains terminal escape codes" >&2
             exit 1
           fi
-          # Copy the C from the exact crate versions in Cargo.lock.
-          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/metadata.json"
-          crate_dir() {
-            jq -r --arg name "$1" \
-              '.packages[] | select(.name == $name) | .manifest_path' \
-              "$RUNNER_TEMP/metadata.json" | xargs dirname
-          }
-          cp "$(crate_dir ocaml-boxroot-sys)"/vendor/boxroot/*.[ch] dist/
-          cp "$(crate_dir ocaml-sys)"/src/ocaml-sys.c dist/ocaml_sys_helpers.c
           ls -l dist
+          cat dist/native-static-libs
       - uses: actions/upload-artifact@v4
         with:
           name: rust-${{ inputs.os }}
@@ -93,24 +96,11 @@ jobs:
         uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: ${{ matrix.ocaml-version }}
-      - run: opam install ocamlfind alcotest base
+      - run: opam install dune alcotest base
       - uses: actions/download-artifact@v4
         with:
           name: rust-${{ inputs.os }}
-          path: ${{ runner.temp }}/rust
+          # Relative to the checkout, so Windows needs no path translation.
+          path: rust-artifact
       - name: Link the shared archive and run the OCaml-caller tests
-        working-directory: ${{ runner.temp }}/rust
-        run: |
-          cp "$GITHUB_WORKSPACE/testing/ocaml-caller/ocaml_rust_caller.ml" .
-          read -r -a native_libs < native-static-libs
-          cclibs=()
-          for lib in "${native_libs[@]}"; do
-            cclibs+=(-cclib "$lib")
-          done
-          # setup-ocaml creates a local switch in the checkout, so name it
-          # explicitly from this directory.
-          opam exec --switch="$GITHUB_WORKSPACE" -- \
-            ocamlfind ocamlopt -package alcotest,base,threads.posix -linkpkg \
-            -ccopt -I. boxroot.c ocaml_hooks.c platform.c ocaml_sys_helpers.c \
-            ocaml_rust_caller.ml libcallable_rust.a "${cclibs[@]}" -o ocaml_rust_caller.exe
-          ./ocaml_rust_caller.exe
+        run: opam exec -- sh testing/prebuilt-caller/run.sh rust-artifact _prebuilt-caller

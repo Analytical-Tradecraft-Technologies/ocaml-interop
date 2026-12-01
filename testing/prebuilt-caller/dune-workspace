@@ -1,0 +1,8 @@
+(lang dune 3.0)
+
+; The Rust archive is static only, so dune must not build or expect a DLL for
+; it (platform DLL linkers would also have to accept Rust's static-library
+; flags).
+(context
+ (default
+  (disable_dynamically_linked_foreign_archives true)))
