@@ -1,0 +1,12 @@
+(executable
+ (name test_ocaml_interop_c)
+ (libraries ocaml_interop_c)
+ (foreign_stubs
+  (language c)
+  (names test_stubs)
+  (include_dirs ../lib)))
+
+(rule
+ (alias runtest)
+ (action
+  (run ./test_ocaml_interop_c.exe)))

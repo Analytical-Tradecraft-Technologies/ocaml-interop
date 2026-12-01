@@ -1,0 +1,9 @@
+; See ../README.md. The library is linked whole (-linkall) so that its module,
+; which keeps the C objects in the link, is never dropped.
+
+(library
+ (name ocaml_interop_c)
+ (library_flags (-linkall))
+ (foreign_stubs
+  (language c)
+  (names boxroot ocaml_hooks platform ocaml_sys_helpers)))
