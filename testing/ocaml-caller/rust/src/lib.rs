@@ -2,12 +2,18 @@
 // SPDX-License-Identifier: MIT
 
 use ocaml_interop::{
-    alloc_error, alloc_ok, BoxRoot, FromOCaml, OCaml, OCamlBytes, OCamlException, OCamlFloat,
-    OCamlFloatArray, OCamlInt, OCamlInt32, OCamlInt64, OCamlList, OCamlRuntime, OCamlUniformArray,
-    ToOCaml,
+    alloc_error, alloc_ok, BoxRoot, FromOCaml, OCaml, OCamlBytes, OCamlException, OCamlExecutor,
+    OCamlExecutorWorker, OCamlFloat, OCamlFloatArray, OCamlInt, OCamlInt32, OCamlInt64, OCamlJob,
+    OCamlList, OCamlRuntime, OCamlUniformArray, ToOCaml,
 };
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    future::Future,
+    pin::pin,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    task::{Context, Poll, Wake, Waker},
     thread, time,
 };
 
@@ -347,4 +353,145 @@ pub fn rust_release_with_pending_signal(cr: &mut OCamlRuntime, _unit: OCaml<()>)
 #[ocaml_interop::export]
 pub fn rust_release_completed(cr: &mut OCamlRuntime, _unit: OCaml<()>) -> OCaml<bool> {
     RELEASE_COMPLETED.load(Ordering::SeqCst).to_ocaml(cr)
+}
+
+/// OCaml functions that executor jobs call. The OCaml test registers both
+/// with `Callback.register` before starting the executor.
+mod executor_callbacks {
+    use ocaml_interop::*;
+
+    ocaml! {
+        pub fn executor_square(x: OCamlInt) -> OCamlInt;
+        pub fn executor_fail(x: OCamlInt) -> OCamlInt;
+    }
+}
+
+/// The executor under test. `rust_executor_create` fills both slots, the OCaml
+/// worker thread takes the worker, and `rust_executor_close` drops the last
+/// long-lived submitting handle so the worker returns.
+static EXECUTOR: Mutex<Option<OCamlExecutor>> = Mutex::new(None);
+static EXECUTOR_WORKER: Mutex<Option<OCamlExecutorWorker>> = Mutex::new(None);
+
+/// Returns a submitting handle, panicking if the executor was not created.
+fn executor() -> OCamlExecutor {
+    EXECUTOR
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("rust_executor_create was not called")
+}
+
+#[ocaml_interop::export]
+pub fn rust_executor_create(cr: &mut OCamlRuntime, _unit: OCaml<()>) {
+    let (executor, worker) = OCamlExecutor::create();
+    *EXECUTOR.lock().unwrap() = Some(executor);
+    *EXECUTOR_WORKER.lock().unwrap() = Some(worker);
+}
+
+/// Runs the executor's jobs on the calling OCaml thread until it is closed.
+#[ocaml_interop::export]
+pub fn rust_executor_run(cr: &mut OCamlRuntime, _unit: OCaml<()>) {
+    let worker = EXECUTOR_WORKER
+        .lock()
+        .unwrap()
+        .take()
+        .expect("rust_executor_create was not called");
+    worker.run(cr);
+}
+
+#[ocaml_interop::export]
+pub fn rust_executor_close(cr: &mut OCamlRuntime, _unit: OCaml<()>) {
+    EXECUTOR.lock().unwrap().take();
+}
+
+/// Submits a job that squares `i` by calling the OCaml `executor_square`.
+fn submit_square(executor: &OCamlExecutor, i: i64) -> OCamlJob<i64> {
+    executor.submit(move |cr| {
+        let squared = executor_callbacks::executor_square(cr, i);
+        squared.to_rust(cr)
+    })
+}
+
+/// Squares `0..n` through the executor on `n` threads that are not registered
+/// with OCaml, each getting its job's result with `wait`. The runtime lock is
+/// released while those threads run, so the executor's worker thread can take
+/// it.
+fn square_on_threads(cr: &mut OCamlRuntime, n: i64, wait: fn(OCamlJob<i64>) -> i64) -> Vec<i64> {
+    let executor = executor();
+    cr.releasing_runtime(|| {
+        let threads: Vec<_> = (0..n)
+            .map(|i| {
+                let executor = executor.clone();
+                thread::spawn(move || wait(submit_square(&executor, i)))
+            })
+            .collect();
+        threads
+            .into_iter()
+            .map(|thread| thread.join().unwrap())
+            .collect()
+    })
+}
+
+/// Polls `future` to completion on the current thread, parking between polls.
+/// A stand-in for an async runtime that needs nothing beyond `std`.
+fn block_on<F: Future>(future: F) -> F::Output {
+    struct ThreadWaker(thread::Thread);
+
+    impl Wake for ThreadWaker {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
+    let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
+    let mut cx = Context::from_waker(&waker);
+    let mut future = pin!(future);
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+            return output;
+        }
+        thread::park();
+    }
+}
+
+/// Squares `0..n` from unregistered threads that block on `OCamlJob::wait`.
+#[ocaml_interop::export]
+pub fn rust_executor_square_from_threads(
+    cr: &mut OCamlRuntime,
+    n: OCaml<OCamlInt>,
+) -> OCaml<OCamlList<OCamlInt>> {
+    let n: i64 = n.to_rust();
+    square_on_threads(cr, n, |job| job.wait().unwrap()).to_ocaml(cr)
+}
+
+/// Squares `0..n` from unregistered threads that await each job as a `Future`.
+#[ocaml_interop::export]
+pub fn rust_executor_square_async(
+    cr: &mut OCamlRuntime,
+    n: OCaml<OCamlInt>,
+) -> OCaml<OCamlList<OCamlInt>> {
+    let n: i64 = n.to_rust();
+    square_on_threads(cr, n, |job| block_on(job).unwrap()).to_ocaml(cr)
+}
+
+/// Returns the errors of a job that panics in Rust and of a job whose OCaml
+/// call raises, formatted with `Display`.
+#[ocaml_interop::export]
+pub fn rust_executor_job_errors(
+    cr: &mut OCamlRuntime,
+    _unit: OCaml<()>,
+) -> OCaml<(String, String)> {
+    let executor = executor();
+    let errors = cr.releasing_runtime(|| {
+        let panicked = executor.submit(|_| -> i64 { panic!("job panicked on purpose") });
+        let raised = executor.submit(|cr| {
+            let result = executor_callbacks::executor_fail(cr, 1);
+            result.to_rust::<i64>(cr)
+        });
+        (
+            panicked.wait().unwrap_err().to_string(),
+            raised.wait().unwrap_err().to_string(),
+        )
+    });
+    errors.to_ocaml(cr)
 }

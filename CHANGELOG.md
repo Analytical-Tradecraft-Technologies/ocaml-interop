@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     * `#[derive(OCamlDescriber)]` - Automatically generates `OCamlDescriber` trait implementations for type name description.
 - **Default type mappings**: `DefaultOCamlMapping` and `DefaultRustMapping` traits for automatic type inference in derive macros.
 - **Flexible function parameters**: OCaml functions can now accept both `OCamlRef` arguments and convertible Rust values.
+- `OCamlExecutor`: threads that must not enter the OCaml runtime, such as
+  async runtime workers, submit closures that a worker running on an OCaml
+  thread executes with the runtime lock held. Each submission returns an
+  `OCamlJob`, which can be awaited as a `Future` or waited for with `wait`.
 
 ### Fixed
 

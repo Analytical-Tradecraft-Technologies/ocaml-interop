@@ -74,6 +74,18 @@ module Rust = struct
   external panic_while_releasing_lock : string -> bool -> unit = "rust_panic_while_releasing_lock"
   external release_with_pending_signal : unit -> unit = "rust_release_with_pending_signal"
   external release_completed : unit -> bool = "rust_release_completed"
+  external executor_create : unit -> unit = "rust_executor_create"
+  external executor_run : unit -> unit = "rust_executor_run"
+  external executor_close : unit -> unit = "rust_executor_close"
+
+  external executor_square_from_threads : int -> int list
+    = "rust_executor_square_from_threads"
+
+  external executor_square_async : int -> int list
+    = "rust_executor_square_async"
+
+  external executor_job_errors : unit -> string * string
+    = "rust_executor_job_errors"
 end
 
 let test_twice () = Alcotest.(check int) "Multiply by 2" 20 (Rust.twice 10)
@@ -297,6 +309,35 @@ let test_release_defers_pending_signal () =
       Alcotest.(check bool)
         "Handler ran once control was back in OCaml" true (raised && !handled))
 
+(* An OCaml thread runs an OCamlExecutor worker while Rust threads that are not
+   registered with OCaml submit jobs calling OCaml functions, waiting for them
+   both by blocking and as futures. *)
+let test_executor () =
+  Callback.register "executor_square" (fun x -> x * x);
+  Callback.register "executor_fail" (fun _ -> failwith "executor_fail called");
+  Rust.executor_create ();
+  let worker = Thread.create Rust.executor_run () in
+  Fun.protect
+    ~finally:(fun () ->
+      (* Dropping the last submitting handle makes the worker return. *)
+      Rust.executor_close ();
+      Thread.join worker)
+    (fun () ->
+      let expected = List.init 16 (fun i -> i * i) in
+      Alcotest.(check (list int))
+        "Blocking waits get every result" expected
+        (Rust.executor_square_from_threads 16);
+      Alcotest.(check (list int))
+        "Awaited jobs get every result" expected
+        (Rust.executor_square_async 16);
+      let panicked, raised = Rust.executor_job_errors () in
+      Alcotest.(check string)
+        "A panicking job reports its message"
+        "the OCaml job panicked: job panicked on purpose" panicked;
+      Alcotest.(check bool)
+        "An OCaml exception in a job is reported" true
+        (Base.String.is_substring raised ~substring:"executor_fail called"))
+
 (* Sleeps on the Rust thread without releasing the OCaml runtime lock *)
 let test_regular_section () =
   let before = Unix.gettimeofday () in
@@ -337,6 +378,7 @@ let () =
           test_case "Rust.sleep" `Quick test_regular_section;
           test_case "Rust.release_with_pending_signal" `Quick
             test_release_defers_pending_signal;
+          test_case "OCamlExecutor" `Quick test_executor;
           test_case "Rust.string_of_movement" `Quick test_interpret_movement;
           test_case "Rust.string_of_polymorphic_movement" `Quick
             test_interpret_polymorphic_movement;
