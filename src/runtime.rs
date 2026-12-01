@@ -10,6 +10,31 @@ use std::{
 
 use crate::{memory::OCamlRef, value::OCaml};
 
+extern "C" {
+    // Part of OCaml's public C API (`caml/signals.h`) in every OCaml 5
+    // release; declared here because `ocaml-sys` does not bind it.
+    fn caml_enter_blocking_section_no_pending();
+}
+
+/// Releases the runtime lock held by the calling thread without running
+/// pending OCaml actions.
+///
+/// `caml_enter_blocking_section` first runs pending signal handlers, and it
+/// propagates an exception raised by one with a non-local jump. Every caller
+/// in this module is a Rust frame, usually with live destructors (roots,
+/// guards, and the caller's own locals), and jumping over them is undefined
+/// behavior. The `_no_pending` variant only releases the lock. A pending
+/// signal stays recorded, `caml_leave_blocking_section` re-arms the
+/// pending-action check, and the handler runs at the next poll point once
+/// control is back in OCaml.
+///
+/// # Safety
+///
+/// The calling thread must hold the OCaml runtime lock.
+unsafe fn release_runtime_lock() {
+    caml_enter_blocking_section_no_pending();
+}
+
 thread_local! {
   static TLS_RUNTIME: UnsafeCell<OCamlRuntime> = const { UnsafeCell::new({
       OCamlRuntime { _not_send_sync: PhantomData }
@@ -74,7 +99,7 @@ impl OCamlRuntime {
                 let args = [arg0, core::ptr::null()];
                 ocaml_sys::caml_startup(args.as_ptr());
                 ocaml_boxroot_sys::boxroot_setup();
-                ocaml_sys::caml_enter_blocking_section();
+                release_runtime_lock();
             }
 
             Ok(OCamlRuntimeStartupGuard {
@@ -88,6 +113,11 @@ impl OCamlRuntime {
     }
 
     /// Release the OCaml runtime lock, call `f`, and re-acquire the OCaml runtime lock.
+    ///
+    /// Pending OCaml signal handlers are not run when the lock is released,
+    /// because an exception raised by one would jump over Rust frames without
+    /// running their destructors. They stay pending and run once control is
+    /// back in OCaml.
     pub fn releasing_runtime<T, F>(&mut self, f: F) -> T
     where
         F: FnOnce() -> T,
@@ -136,7 +166,7 @@ impl OCamlBlockingSection {
     where
         F: FnOnce() -> T,
     {
-        unsafe { ocaml_sys::caml_enter_blocking_section() };
+        unsafe { release_runtime_lock() };
         f()
     }
 }
@@ -190,7 +220,7 @@ impl OCamlDomainLock {
 impl Drop for OCamlDomainLock {
     fn drop(&mut self) {
         unsafe {
-            ocaml_sys::caml_enter_blocking_section();
+            release_runtime_lock();
         };
     }
 }

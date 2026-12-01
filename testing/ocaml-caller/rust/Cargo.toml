@@ -10,3 +10,4 @@ crate-type = ["staticlib", "cdylib"]
 
 [dependencies]
 ocaml-interop = { path = "../../.." }
+libc = "0.2"
