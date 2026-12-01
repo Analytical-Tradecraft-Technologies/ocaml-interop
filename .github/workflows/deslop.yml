@@ -2,7 +2,8 @@ name: Duplicate code
 
 # Fails a pull request that adds duplicated code. Only the lines the pull
 # request adds are gated, so duplication already on master never fails it.
-# Pushes to master have no diff to gate, so this runs for pull requests only.
+# It runs for pull requests and again for their merge queue entries; pushes to
+# master have no diff to gate, so they skip it.
 #
 # deslop (https://github.com/Nimblesite/Deslop, MIT) matches syntax trees with
 # tree-sitter. It covers the Rust code here; it has no OCaml grammar, so the
@@ -10,6 +11,7 @@ name: Duplicate code
 on:
   pull_request:
     branches: [ master ]
+  merge_group:
 
 permissions:
   contents: read
@@ -24,8 +26,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The pull request's merge commit and its first parent, the tip of
-          # the base branch, so `HEAD^1..HEAD` is exactly what would merge.
+          # For a pull request: its merge commit and that commit's first parent,
+          # the tip of the base branch, so `HEAD^1..HEAD` is exactly what would
+          # merge. A merge queue entry fetches its own base below.
           fetch-depth: 2
       - name: Install deslop
         run: |
@@ -40,8 +43,18 @@ jobs:
           test -x "$binary"
           dirname "$binary" >> "$GITHUB_PATH"
       - name: Check for duplication added by this pull request
+        env:
+          # Empty for pull requests. For a merge queue entry, the commit the
+          # entry was built on: the base branch or the entry ahead of it.
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
-          git diff HEAD^1 HEAD > "$RUNNER_TEMP/pull-request.diff"
+          if [ -n "$MERGE_GROUP_BASE" ]; then
+            git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE"
+            base="$MERGE_GROUP_BASE"
+          else
+            base=HEAD^1
+          fi
+          git diff "$base" HEAD > "$RUNNER_TEMP/pull-request.diff"
           status=0
           deslop . \
             --diff "$RUNNER_TEMP/pull-request.diff" --only-changed --fail-over 0 \
