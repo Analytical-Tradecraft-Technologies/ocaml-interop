@@ -107,7 +107,10 @@ jobs:
           for lib in "${native_libs[@]}"; do
             cclibs+=(-cclib "$lib")
           done
-          opam exec -- ocamlfind ocamlopt -package alcotest,base,threads.posix -linkpkg \
+          # setup-ocaml creates a local switch in the checkout, so name it
+          # explicitly from this directory.
+          opam exec --switch="$GITHUB_WORKSPACE" -- \
+            ocamlfind ocamlopt -package alcotest,base,threads.posix -linkpkg \
             -ccopt -I. boxroot.c ocaml_hooks.c platform.c ocaml_sys_helpers.c \
             ocaml_rust_caller.ml libcallable_rust.a "${cclibs[@]}" -o ocaml_rust_caller.exe
           ./ocaml_rust_caller.exe
