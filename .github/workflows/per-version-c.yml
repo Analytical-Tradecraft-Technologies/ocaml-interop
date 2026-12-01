@@ -1,0 +1,51 @@
+name: Per-version C
+
+# Builds and tests c/lib, the C that a Rust archive built with
+# `without-ocamlopt` needs at the final link, on every supported OCaml
+# version and on Windows, and checks that the vendored Boxroot still matches
+# the ocaml-boxroot-sys version in Cargo.lock. See c/README.md.
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  vendored-boxroot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - name: Check the vendored Boxroot against Cargo.lock
+        run: sh c/check-vendored-boxroot.sh
+
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.ocaml-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The same compilers as the build workflow, plus Windows (MinGW).
+        os: [ubuntu-latest]
+        ocaml-version: ["5.2.1", "5.3.0", "5.4.1", "5.5.1"]
+        include:
+          - os: macos-latest
+            ocaml-version: "5.5.1"
+          - os: windows-latest
+            ocaml-version: "5.5.1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup OCaml ${{ matrix.ocaml-version }}
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: ${{ matrix.ocaml-version }}
+      - run: opam install dune
+      - name: Build and test c/lib
+        run: opam exec -- dune build @c/runtest
