@@ -2,14 +2,7 @@ name: Build Rust once
 
 # Checks that one Rust archive per platform works with every supported OCaml
 # version, the layout ocaml-temporal uses to avoid rebuilding Rust per
-# compiler.
-#
-# The `rust` job builds the library that the OCaml-caller tests call on a
-# runner with no OCaml installed, using `without-ocamlopt` so Cargo never runs
-# an OCaml compiler. It ships that archive together with Boxroot's C and the
-# ocaml-sys helper C, which read OCaml's headers and so must be compiled per
-# version. Each `ocaml` job compiles that C with its own compiler and links
-# the same archive into the OCaml-caller test suite.
+# compiler. Each platform runs independently; see build-once-platform.yml.
 on:
   push:
     branches: [ master ]
@@ -20,97 +13,16 @@ on:
 permissions:
   contents: read
 
-defaults:
-  run:
-    # Adds `-o pipefail` to GitHub's default `bash -e`.
-    shell: bash
-
 jobs:
-  rust:
-    name: rust (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-      - name: Check that no OCaml compiler is installed
-        run: |
-          if command -v ocamlopt; then
-            echo "ocamlopt is on PATH, but this job must build without OCaml" >&2
-            exit 1
-          fi
-      - name: Build the OCaml-caller library without OCaml
-        run: |
-          cargo rustc --locked --release -p callable_rust --lib --crate-type staticlib \
-            --no-default-features --features ocaml-interop/without-ocamlopt \
-            -- --print native-static-libs 2>&1 | tee "$RUNNER_TEMP/rustc.log"
-      - name: Collect the archive and the per-version C sources
-        run: |
-          mkdir dist
-          cp target/release/libcallable_rust.a dist/
-          # The system libraries the archive needs at the final link.
-          sed -n 's/.*native-static-libs: //p' "$RUNNER_TEMP/rustc.log" | head -n 1 \
-            > dist/native-static-libs
-          test -s dist/native-static-libs
-          # Copy the C from the exact crate versions in Cargo.lock.
-          cargo metadata --locked --format-version 1 > "$RUNNER_TEMP/metadata.json"
-          crate_dir() {
-            jq -r --arg name "$1" \
-              '.packages[] | select(.name == $name) | .manifest_path' \
-              "$RUNNER_TEMP/metadata.json" | xargs dirname
-          }
-          cp "$(crate_dir ocaml-boxroot-sys)"/vendor/boxroot/*.[ch] dist/
-          cp "$(crate_dir ocaml-sys)"/src/ocaml-sys.c dist/ocaml_sys_helpers.c
-          ls -l dist
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rust-${{ matrix.os }}
-          path: dist
-          if-no-files-found: error
+  linux:
+    uses: ./.github/workflows/build-once-platform.yml
+    with:
+      os: ubuntu-latest
+      # The same compilers as the build workflow.
+      ocaml-versions: '["5.2.1", "5.3.0", "5.4.1", "5.5.1"]'
 
-  ocaml:
-    name: ocaml (${{ matrix.os }}, ${{ matrix.ocaml-version }})
-    needs: rust
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # The same compilers as the build workflow.
-        os: [ubuntu-latest]
-        ocaml-version: ["5.2.1", "5.3.0", "5.4.1", "5.5.1"]
-        include:
-          - os: macos-latest
-            ocaml-version: "5.5.1"
-    steps:
-      - uses: actions/checkout@v4
-      - name: Setup OCaml ${{ matrix.ocaml-version }}
-        uses: ocaml/setup-ocaml@v3
-        with:
-          ocaml-compiler: ${{ matrix.ocaml-version }}
-      - run: opam install ocamlfind alcotest base
-      - uses: actions/download-artifact@v4
-        with:
-          name: rust-${{ matrix.os }}
-          path: ${{ runner.temp }}/rust
-      - name: Link the shared archive and run the OCaml-caller tests
-        working-directory: ${{ runner.temp }}/rust
-        run: |
-          cp "$GITHUB_WORKSPACE/testing/ocaml-caller/ocaml_rust_caller.ml" .
-          read -r -a native_libs < native-static-libs
-          cclibs=()
-          for lib in "${native_libs[@]}"; do
-            cclibs+=(-cclib "$lib")
-          done
-          # setup-ocaml creates a local switch in the checkout, so name it
-          # explicitly from this directory.
-          opam exec --switch="$GITHUB_WORKSPACE" -- \
-            ocamlfind ocamlopt -package alcotest,base,threads.posix -linkpkg \
-            -ccopt -I. boxroot.c ocaml_hooks.c platform.c ocaml_sys_helpers.c \
-            ocaml_rust_caller.ml libcallable_rust.a "${cclibs[@]}" -o ocaml_rust_caller.exe
-          ./ocaml_rust_caller.exe
+  macos:
+    uses: ./.github/workflows/build-once-platform.yml
+    with:
+      os: macos-latest
+      ocaml-versions: '["5.5.1"]'
