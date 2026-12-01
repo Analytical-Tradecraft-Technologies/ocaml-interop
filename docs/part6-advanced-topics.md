@@ -246,10 +246,102 @@ For a complete buildable example demonstrating OCaml-Rust polymorphic variant in
 [Content to be added later. This section will explain how to work with OCaml Bigarrays for
 efficient numerical data exchange.]
 
-### 6.9 Threading Considerations (Placeholder)
+### 6.9 Threading Considerations
 
-[Content to be added later. This section will discuss best practices for using `ocaml-interop`
-in a multi-threaded OCaml 5 environment with domains.]
+OCaml 5 runs OCaml code on domains, and each domain has a runtime lock. A thread must hold its
+domain's lock to read OCaml values or call OCaml code. In `ocaml-interop`, a
+[`&mut OCamlRuntime`](OCamlRuntime) is the proof that the current thread holds it.
+
+#### Rust functions called from OCaml
+
+A function exported with [`#[ocaml_interop::export]`](export) runs on the OCaml thread that called
+it, which already holds the lock. Rust work that takes a while and does not touch OCaml values
+should release the lock with [`OCamlRuntime::releasing_runtime`], so the domain's other OCaml
+threads can run. Copy what the work needs out of OCaml values first; the borrow checker rejects
+`OCaml<T>` values inside the closure.
+
+```rust,no_run
+# use ocaml_interop::*;
+#[ocaml_interop::export]
+pub fn byte_sum(cr: &mut OCamlRuntime, data: OCaml<OCamlBytes>) -> OCaml<OCamlInt> {
+    let data: Vec<u8> = data.to_rust();
+    let sum: i64 = cr.releasing_runtime(|| data.iter().map(|byte| i64::from(*byte)).sum());
+    sum.to_ocaml(cr)
+}
+```
+
+Pending OCaml signal handlers are not run when the lock is released, because an exception raised
+by one would jump over Rust frames without running their destructors. They run once control is
+back in OCaml.
+
+#### Threads that Rust creates
+
+[`OCamlRuntime::with_domain_lock`] registers the calling thread with the OCaml runtime and waits for
+the lock (see [Part 5](user_guides::part5_managing_the_ocaml_runtime_for_rust_driven_programs)).
+That suits a few long-lived threads. It is a poor fit for an async runtime's worker threads or a
+pool of short-lived threads: waiting for the lock blocks every task scheduled on that worker, and
+each new thread has to register.
+
+#### Running OCaml code for other threads: [`OCamlExecutor`]
+
+[`OCamlExecutor`] lets any thread get OCaml code run without entering the runtime itself:
+
+1. [`OCamlExecutor::create`] returns a cloneable submitting handle and an [`OCamlExecutorWorker`].
+2. A thread that OCaml owns, for example one started with `Thread.create`, calls an exported
+   function that runs [`OCamlExecutorWorker::run`]. The worker waits for jobs with the lock
+   released and runs each job with the lock held, one at a time, in submission order.
+3. Other threads call [`OCamlExecutor::submit`] with a closure. It never blocks and returns an
+   [`OCamlJob`], which async code can `.await` and other threads can [`wait`](OCamlJob::wait) on.
+4. [`OCamlExecutorWorker::run`] returns once every [`OCamlExecutor`] handle has been dropped.
+
+```rust,no_run
+# use ocaml_interop::*;
+# use std::sync::Mutex;
+ocaml! {
+    fn make_greeting(name: String) -> String;
+}
+
+static EXECUTOR: Mutex<Option<OCamlExecutor>> = Mutex::new(None);
+static WORKER: Mutex<Option<OCamlExecutorWorker>> = Mutex::new(None);
+
+/// OCaml calls this once, before starting the worker thread.
+#[ocaml_interop::export]
+pub fn executor_create(cr: &mut OCamlRuntime, _unit: OCaml<()>) {
+    let (executor, worker) = OCamlExecutor::create();
+    *EXECUTOR.lock().unwrap() = Some(executor);
+    *WORKER.lock().unwrap() = Some(worker);
+}
+
+/// OCaml runs this on its own thread: `Thread.create executor_run ()`.
+#[ocaml_interop::export]
+pub fn executor_run(cr: &mut OCamlRuntime, _unit: OCaml<()>) {
+    let worker = WORKER.lock().unwrap().take().expect("executor_create was not called");
+    worker.run(cr);
+}
+
+/// Any thread or async task, holding a clone of the executor.
+async fn greet(executor: OCamlExecutor, name: String) -> Result<String, OCamlJobError> {
+    executor
+        .submit(move |cr| make_greeting(cr, &name).to_rust::<String>(cr))
+        .await
+}
+```
+
+Things to keep in mind:
+
+- Only `Send` Rust values cross between threads. A job converts its inputs to OCaml and its result
+  back to Rust before it returns; OCaml values never leave the worker thread.
+- A job that panics, including one whose OCaml call raises an exception, reports
+  [`OCamlJobError::Panicked`]. A job that never ran because the worker stopped reports
+  [`OCamlJobError::Closed`]. Dropping an [`OCamlJob`] does not cancel the job.
+- Do not call [`OCamlJob::wait`] while holding the runtime lock, and do not make a job wait for
+  another job on the same executor. The worker needs the lock, and it runs one job at a time, so
+  either wait would never end. In an exported function, wait inside
+  [`OCamlRuntime::releasing_runtime`].
+
+For a complete buildable example, see the `docs/examples/executor/` directory. It shows a shorter-lived
+variant: the OCaml thread that calls into Rust runs the worker itself until the Rust thread has finished
+submitting jobs.
 
 ### 6.10 The `noalloc` Attribute In-Depth (Placeholder)
 

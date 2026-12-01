@@ -1,0 +1,8 @@
+(executables
+ (names executor_example)
+ (libraries executor_example_rust_lib threads.posix))
+
+(rule
+ (alias runtest)
+ (action
+  (run ./executor_example.exe)))

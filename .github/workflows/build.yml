@@ -67,3 +67,5 @@ jobs:
         run: cd docs/examples/polymorphic_variants; opam exec -- dune test -f
       - name: Test Noalloc Primitives Example
         run: cd docs/examples/noalloc_primitives; opam exec -- dune test -f
+      - name: Test Executor Example
+        run: cd docs/examples/executor; opam exec -- dune test -f
