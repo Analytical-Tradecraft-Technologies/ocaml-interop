@@ -22,6 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Default type mappings**: `DefaultOCamlMapping` and `DefaultRustMapping` traits for automatic type inference in derive macros.
 - **Flexible function parameters**: OCaml functions can now accept both `OCamlRef` arguments and convertible Rust values.
 
+### Fixed
+
+- Releasing the OCaml runtime lock from Rust no longer runs pending OCaml
+  signal handlers. This covers `OCamlRuntime::releasing_runtime`, the end of
+  `OCamlRuntime::with_domain_lock`, and `OCamlRuntime::init`. An exception
+  raised by such a handler jumped over Rust frames without running their
+  destructors. The handlers stay pending and run once control is back in
+  OCaml.
+
 ### Removed
 
 - All struct/enum mapping declarative macros. Use the derive macros instead.

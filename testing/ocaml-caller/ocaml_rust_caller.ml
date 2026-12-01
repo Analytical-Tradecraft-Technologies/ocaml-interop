@@ -72,6 +72,8 @@ module Rust = struct
     = "rust_rust_add_7ints_byte" "rust_rust_add_7ints"
   external rust_should_panic_with_message : string -> bool -> unit = "rust_should_panic_with_message"
   external panic_while_releasing_lock : string -> bool -> unit = "rust_panic_while_releasing_lock"
+  external release_with_pending_signal : unit -> unit = "rust_release_with_pending_signal"
+  external release_completed : unit -> bool = "rust_release_completed"
 end
 
 let test_twice () = Alcotest.(check int) "Multiply by 2" 20 (Rust.twice 10)
@@ -263,6 +265,38 @@ let test_blocking_section () =
   in
   Alcotest.check testable "Blocking section releases the runtime lock" () ()
 
+(* A raising signal handler must not run while Rust releases the runtime lock,
+   because its exception would jump over the Rust frame. It still runs once
+   control is back in OCaml. *)
+let test_release_defers_pending_signal () =
+  let handled = ref false in
+  let previous =
+    Sys.signal Sys.sigusr1
+      (Sys.Signal_handle
+         (fun _ ->
+           handled := true;
+           raise Exit))
+  in
+  Fun.protect
+    ~finally:(fun () -> Sys.set_signal Sys.sigusr1 previous)
+    (fun () ->
+      let raised =
+        try
+          Rust.release_with_pending_signal ();
+          (* An allocation in OCaml code is a poll point, where the pending
+             handler runs. *)
+          for i = 1 to 1_000 do
+            ignore (Sys.opaque_identity [ i ])
+          done;
+          false
+        with Exit -> true
+      in
+      Alcotest.(check bool)
+        "Rust frame completed before the handler ran" true
+        (Rust.release_completed ());
+      Alcotest.(check bool)
+        "Handler ran once control was back in OCaml" true (raised && !handled))
+
 (* Sleeps on the Rust thread without releasing the OCaml runtime lock *)
 let test_regular_section () =
   let before = Unix.gettimeofday () in
@@ -301,6 +335,8 @@ let () =
           test_case "Rust.make_error" `Quick test_make_error;
           test_case "Rust.sleep_releasing" `Quick test_blocking_section;
           test_case "Rust.sleep" `Quick test_regular_section;
+          test_case "Rust.release_with_pending_signal" `Quick
+            test_release_defers_pending_signal;
           test_case "Rust.string_of_movement" `Quick test_interpret_movement;
           test_case "Rust.string_of_polymorphic_movement" `Quick
             test_interpret_polymorphic_movement;
