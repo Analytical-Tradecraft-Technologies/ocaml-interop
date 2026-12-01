@@ -24,6 +24,8 @@ test-examples:
 	cd docs/examples/polymorphic_variants; opam exec -- dune test -f
 	@echo "Running Noalloc Primitives example (docs/examples/noalloc_primitives)..."
 	cd docs/examples/noalloc_primitives; opam exec -- dune test -f
+	@echo "Running Executor example (docs/examples/executor)..."
+	cd docs/examples/executor; opam exec -- dune test -f
 	@echo "--- Finished Documentation Examples ---"
 	@echo "Running OCaml interop inspect examples..."
 	cargo test -p ocaml-interop-inspect --example basic_usage

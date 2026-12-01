@@ -42,5 +42,6 @@ members = [
     "docs/examples/records/rust",
     "docs/examples/variants/rust",
     "docs/examples/polymorphic_variants/rust",
-    "docs/examples/noalloc_primitives/rust"
+    "docs/examples/noalloc_primitives/rust",
+    "docs/examples/executor/rust"
 ]
