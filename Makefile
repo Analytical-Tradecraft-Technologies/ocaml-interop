@@ -1,4 +1,4 @@
-.PHONY: test test-examples test-all
+.PHONY: test test-examples test-c test-all
 
 test:
 	@echo "Running main crate tests..."
@@ -31,5 +31,10 @@ test-examples:
 	cargo test -p ocaml-interop-inspect --example basic_usage
 	cd inspect/examples/inspect_runtime_example; cargo run
 
-test-all: test test-examples
+test-c:
+	@echo "Running per-version C tests (c/)..."
+	sh c/check-vendored-boxroot.sh
+	opam exec -- dune build @c/runtest
+
+test-all: test test-examples test-c
 	@echo "All tests (crate and examples) completed."
