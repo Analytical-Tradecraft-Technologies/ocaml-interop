@@ -1,0 +1,3 @@
+; prebuilt-caller is a separate dune project that the build-once CI job copies
+; and fills in; it cannot build in place.
+(data_only_dirs prebuilt-caller)

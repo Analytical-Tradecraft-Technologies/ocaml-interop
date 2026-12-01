@@ -26,3 +26,11 @@ jobs:
     with:
       os: macos-latest
       ocaml-versions: '["5.5.1"]'
+
+  windows:
+    uses: ./.github/workflows/build-once-platform.yml
+    with:
+      os: windows-latest
+      ocaml-versions: '["5.5.1"]'
+      # setup-ocaml's Windows compiler is MinGW, so Rust must target GNU.
+      rust-target: x86_64-pc-windows-gnu

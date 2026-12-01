@@ -1,0 +1,8 @@
+(executable
+ (name ocaml_rust_caller)
+ (libraries callable_rust alcotest base threads.posix))
+
+(rule
+ (alias runtest)
+ (action
+  (run ./ocaml_rust_caller.exe)))

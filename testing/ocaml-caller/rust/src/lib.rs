@@ -338,6 +338,7 @@ static RELEASE_COMPLETED: AtomicBool = AtomicBool::new(false);
 /// signal; the OCaml handler cannot run before a poll point. If releasing the
 /// lock ran pending handlers, a raising handler would jump over this frame and
 /// `RELEASE_COMPLETED` would stay false.
+#[cfg(unix)]
 #[ocaml_interop::export]
 pub fn rust_release_with_pending_signal(cr: &mut OCamlRuntime, _unit: OCaml<()>) {
     RELEASE_COMPLETED.store(false, Ordering::SeqCst);
@@ -347,6 +348,14 @@ pub fn rust_release_with_pending_signal(cr: &mut OCamlRuntime, _unit: OCaml<()>)
     assert_eq!(status, 0, "raise(SIGUSR1) failed");
     cr.releasing_runtime(|| ());
     RELEASE_COMPLETED.store(true, Ordering::SeqCst);
+}
+
+/// Windows has no SIGUSR1. The OCaml test skips there, but its `external`
+/// still needs this symbol to link.
+#[cfg(not(unix))]
+#[ocaml_interop::export]
+pub fn rust_release_with_pending_signal(cr: &mut OCamlRuntime, _unit: OCaml<()>) {
+    panic!("rust_release_with_pending_signal needs SIGUSR1, which this platform lacks");
 }
 
 /// Reports whether the last `rust_release_with_pending_signal` call returned.
