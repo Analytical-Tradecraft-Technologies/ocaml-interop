@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `DuneBuilder::with_profile` no longer reads objects from
+  `_build/<profile>`. Dune writes to `_build/default` whatever the profile, so
+  a non-default profile made the builder panic or read stale objects.
+
 - `char` is no longer a bigarray element type. OCaml's `char` bigarrays have
   1-byte elements and a Rust `char` is 4 bytes, so converting a `&[char]` into
   an `Array1<char>` copied four times as many bytes as OCaml had allocated,
