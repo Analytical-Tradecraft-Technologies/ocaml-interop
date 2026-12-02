@@ -230,10 +230,19 @@ pub(crate) fn expand_function_from_data(data: &ExportedFnData) -> Result<TokenSt
     // Step 1: Generate runtime handle recovery code
     let runtime_arg_pat = &data.runtime_arg_pat;
     let runtime_arg_ty = &data.runtime_arg_ty;
+    // The handle is borrowed from a local that lives until the end of the
+    // generated body, so neither it nor the unrooted arguments borrowed from
+    // it can be stored past the call.
     let runtime_handle_recovery = if data.noalloc {
-        quote! { let #runtime_arg_pat : #runtime_arg_ty = unsafe { ::ocaml_interop::internal::recover_runtime_handle() }; }
+        quote! {
+            let __ocaml_interop_runtime = unsafe { ::ocaml_interop::internal::ExportRuntime::recover() };
+            let #runtime_arg_pat : #runtime_arg_ty = &__ocaml_interop_runtime;
+        }
     } else {
-        quote! { let #runtime_arg_pat : #runtime_arg_ty = unsafe { ::ocaml_interop::internal::recover_runtime_handle_mut() }; }
+        quote! {
+            let mut __ocaml_interop_runtime = unsafe { ::ocaml_interop::internal::ExportRuntime::recover() };
+            let #runtime_arg_pat : #runtime_arg_ty = &mut __ocaml_interop_runtime;
+        }
     };
 
     // Step 2: Process function arguments
