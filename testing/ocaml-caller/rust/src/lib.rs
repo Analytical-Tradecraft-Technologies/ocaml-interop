@@ -617,3 +617,97 @@ pub fn rust_with_domain_lock_in_export(
     returned.send(()).unwrap();
     result.to_ocaml(cr)
 }
+
+mod dynbox_threads {
+    use ocaml_interop::*;
+    use std::{
+        borrow::Borrow,
+        sync::atomic::{AtomicU8, AtomicUsize, Ordering},
+        thread::{self, ThreadId},
+        time::{Duration, Instant},
+    };
+
+    /// What happened to the last `DropRecorder`: [`NOT_DROPPED`],
+    /// [`DROPPED_ON_CREATING_THREAD`] or [`DROPPED_ON_OTHER_THREAD`].
+    static DROP_RECORD: AtomicU8 = AtomicU8::new(NOT_DROPPED);
+    const NOT_DROPPED: u8 = 0;
+    const DROPPED_ON_CREATING_THREAD: u8 = 1;
+    const DROPPED_ON_OTHER_THREAD: u8 = 2;
+
+    /// A boxed value that records whether it is dropped on the thread that
+    /// created it.
+    struct DropRecorder {
+        created_on: ThreadId,
+    }
+
+    impl Drop for DropRecorder {
+        fn drop(&mut self) {
+            let record = if thread::current().id() == self.created_on {
+                DROPPED_ON_CREATING_THREAD
+            } else {
+                DROPPED_ON_OTHER_THREAD
+            };
+            DROP_RECORD.store(record, Ordering::SeqCst);
+        }
+    }
+
+    /// Boxes a `DropRecorder` created on the calling thread.
+    #[ocaml_interop::export]
+    pub fn rust_box_drop_recorder(
+        cr: &mut OCamlRuntime,
+        _unit: OCaml<()>,
+    ) -> OCaml<DynBox<DropRecorder>> {
+        DROP_RECORD.store(NOT_DROPPED, Ordering::SeqCst);
+        let recorder = DropRecorder {
+            created_on: thread::current().id(),
+        };
+        OCaml::box_value(cr, recorder)
+    }
+
+    /// Returns what happened to the last `DropRecorder` (see [`DROP_RECORD`]).
+    #[ocaml_interop::export]
+    pub fn rust_drop_recorder_result(cr: &mut OCamlRuntime, _unit: OCaml<()>) -> OCaml<OCamlInt> {
+        i64::from(DROP_RECORD.load(Ordering::SeqCst)).to_ocaml(cr)
+    }
+
+    /// A boxed value that counts the threads currently borrowing it.
+    struct BorrowCounter {
+        borrowers: AtomicUsize,
+    }
+
+    /// Boxes a `BorrowCounter` with no borrowers.
+    #[ocaml_interop::export]
+    pub fn rust_box_borrow_counter(
+        cr: &mut OCamlRuntime,
+        _unit: OCaml<()>,
+    ) -> OCaml<DynBox<BorrowCounter>> {
+        let counter = BorrowCounter {
+            borrowers: AtomicUsize::new(0),
+        };
+        OCaml::box_value(cr, counter)
+    }
+
+    /// Borrows the boxed counter and keeps the borrow for up to five seconds,
+    /// until another thread borrows it too. Returns whether one did.
+    ///
+    /// The wait does not release the runtime lock, so it only ends early when
+    /// the other borrower runs in another domain.
+    #[ocaml_interop::export]
+    pub fn rust_borrow_until_shared(
+        cr: &mut OCamlRuntime,
+        counter: OCaml<DynBox<BorrowCounter>>,
+    ) -> OCaml<bool> {
+        let counter: &BorrowCounter = counter.borrow();
+        counter.borrowers.fetch_add(1, Ordering::SeqCst);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut shared = false;
+        while !shared && Instant::now() < deadline {
+            shared = counter.borrowers.load(Ordering::SeqCst) > 1;
+            thread::sleep(Duration::from_millis(1));
+        }
+        // Stay counted briefly so that the other borrower sees this one too.
+        thread::sleep(Duration::from_millis(50));
+        counter.borrowers.fetch_sub(1, Ordering::SeqCst);
+        shared.to_ocaml(cr)
+    }
+}

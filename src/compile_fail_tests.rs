@@ -45,3 +45,29 @@ pub struct NoStaticDerefsForNonImmediates;
 /// println!("{:?}", slice);
 /// # ()
 pub struct BigarraySliceEscapeCheck;
+
+// A boxed value is dropped by the GC's finalizer on whichever thread runs the
+// GC, so it must be `Send`.
+// Must fail with:
+// error[E0277]: `Rc<u8>` cannot be sent between threads safely
+/// ```compile_fail
+/// # use ocaml_interop::*;
+/// # use std::rc::Rc;
+/// # fn test(cr: &mut OCamlRuntime) {
+/// let boxed: OCaml<DynBox<Rc<u8>>> = OCaml::box_value(cr, Rc::new(1));
+/// # }
+/// ```
+pub struct DynBoxRequiresSend;
+
+// A boxed value can be borrowed from several domains at once, so it must be
+// `Sync`.
+// Must fail with:
+// error[E0277]: `Cell<u8>` cannot be shared between threads safely
+/// ```compile_fail
+/// # use ocaml_interop::*;
+/// # use std::cell::Cell;
+/// # fn test(cr: &mut OCamlRuntime) {
+/// let boxed: OCaml<DynBox<Cell<u8>>> = OCaml::box_value(cr, Cell::new(1));
+/// # }
+/// ```
+pub struct DynBoxRequiresSync;

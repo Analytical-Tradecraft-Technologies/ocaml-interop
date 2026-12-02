@@ -46,7 +46,9 @@ pub struct OCamlFloatArray {}
 
 /// `OCaml<DynBox<T>>` is for passing a value of type `T` to OCaml
 ///
-/// To box a Rust value, use [`OCaml::box_value`][crate::OCaml::box_value].
+/// To box a Rust value, use [`OCaml::box_value`][crate::OCaml::box_value]. `T` must be
+/// `Send + Sync`: the GC can drop the value on any thread, and several domains can borrow
+/// it at once.
 ///
 /// **Experimental**
 pub struct DynBox<A> {

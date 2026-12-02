@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `OCaml::box_value` (and `alloc_box`) now require the boxed value to be
+  `Send + Sync`. The GC drops a `DynBox` on whichever thread runs its
+  finalizer, and several domains can borrow the same box at once, so boxing an
+  `Rc` or a `Cell` allowed data races from safe code. This is a breaking change
+  for code that boxed such values; wrap them in `Arc` and `Mutex` instead.
+
 - `OCamlRuntime::with_domain_lock` called before `OCamlRuntime::init` no
   longer crashes. The thread's failed registration with OCaml was mistaken for
   an earlier one, and entering the runtime then dereferenced null state
