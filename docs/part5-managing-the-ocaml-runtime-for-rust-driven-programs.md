@@ -13,7 +13,8 @@ initialized; [`OCamlRuntime::init()`](OCamlRuntime::init) must not be called in 
 -   **[`OCamlRuntimeStartupGuard`]:**
     -   An RAII guard instance returned by [`OCamlRuntime::init()`](OCamlRuntime::init).
     -   Upon being dropped, this guard automatically executes
-        `boxroot_teardown` and `caml_shutdown` to ensure proper cleanup of the OCaml runtime.
+        `caml_shutdown` and then `boxroot_teardown` to ensure proper cleanup of the OCaml
+        runtime. Boxroot goes last because shutting the runtime down still runs its hooks.
     -   It is `!Send` and `!Sync`.
 
 ```rust,no_run
