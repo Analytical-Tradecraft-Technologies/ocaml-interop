@@ -62,11 +62,14 @@ impl OCamlAttributes {
         Ok(())
     }
 
-    /// Parse all OCaml attributes from a list of attributes
+    /// Parse all OCaml attributes from a list of attributes.
+    ///
+    /// Settings may be split across several `#[ocaml(...)]` attributes; every
+    /// one is read, and a setting given more than once keeps its last value.
+    /// Attributes other than `#[ocaml(...)]` are ignored.
     pub fn from_attrs(attrs: &[Attribute]) -> Result<Self> {
         let mut ocaml_attrs = OCamlAttributes::default();
 
-        // Find and process the #[ocaml(...)] attribute
         for attr in attrs {
             if !attr.path().is_ident("ocaml") {
                 continue;
@@ -115,12 +118,8 @@ impl OCamlAttributes {
                     }
                 }
             }
-
-            // Only process the first #[ocaml(...)] attribute found
-            return Ok(ocaml_attrs);
         }
 
-        // No #[ocaml(...)] attribute found, return default
         Ok(ocaml_attrs)
     }
 

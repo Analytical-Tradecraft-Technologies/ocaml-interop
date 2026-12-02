@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OCamlRuntime::with_domain_lock` to reach OCaml. This is a breaking change
   for code that dereferenced the guard.
 
+- The derive macros now read every `#[ocaml(...)]` attribute on an item,
+  variant or field. Only the first was read, so settings in later ones, such
+  as `#[ocaml(polymorphic_variant)]`, were silently ignored, and unknown
+  settings in them went unreported.
+
 - Dropping the `OCamlRuntimeStartupGuard` no longer crashes once a garbage
   collection has scanned Boxroot roots on the thread that drops it. Boxroot was
   torn down before the OCaml runtime, and shutting the runtime down then ran
@@ -79,6 +84,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   destructors. The handlers stay pending and run once control is back in
   OCaml.
 
+- Calling an OCaml function by name (`ocaml!`, `OCamlClosure::named`) now
+  works for every function of a `let rec ... and ...`, not only the first:
+  the others are infix pointers into a shared closure block, which were
+  reported as not registered. Looking up a name registered to a value that is
+  not a block, such as an integer, now fails cleanly instead of reading a
+  header that does not exist.
+
 - `OCamlRuntime::with_domain_lock` no longer deadlocks when the calling thread
   already holds the runtime lock, as inside an exported function, an
   `OCamlExecutor` job, or another `with_domain_lock`. It now panics with a
@@ -96,10 +108,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now replaced with U+FFFD, as when converting an OCaml `string`. Convert into
   `Vec<u8>` to keep the exact bytes.
 
+- `#[derive(ToOCaml)]` and `#[derive(FromOCaml)]` on a struct whose named
+  fields are all `f64` now use OCaml's layout for a record whose fields are
+  all floats: a flat block of unboxed doubles. They used a block of boxed
+  floats, so OCaml read pointers as numbers, and converting such a record
+  from OCaml panicked.
+
 - `#[derive(ToOCaml)]` on a polymorphic variant whose case has a single
   payload now roots the payload while it allocates the variant's block. A
   garbage collection run by that allocation could move the payload, leaving
   the variant pointing at freed memory.
+
+- `#[derive(FromOCaml)]` on a polymorphic variant now reads a tuple case with
+  several payload values, such as `` `Move of int * int ``, from the tuple
+  OCaml stores in the variant's payload field. It read them as consecutive
+  fields of the variant block instead, returning garbage or panicking.
 
 ### Removed
 

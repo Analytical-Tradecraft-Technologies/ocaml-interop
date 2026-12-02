@@ -13,8 +13,11 @@ type movement =
 type movement_polymorphic =
   [ `Step of int
   | `Expand of int * int
+  | `Move of int * int
   | `RotateLeft
   | `RotateRight ]
+
+type point = { x : float; y : float }
 
 exception RustPanic of string
 
@@ -36,6 +39,8 @@ module Rust = struct
 
   external increment_bytes : bytes -> int -> bytes = "rust_increment_bytes"
   external replace_rooted : string -> string -> string = "rust_replace_rooted"
+  external double_point : point -> point = "rust_double_point"
+  external make_point : float -> float -> point = "rust_make_point"
   external string_of_bytes : bytes -> string = "rust_string_of_bytes"
 
   external increment_ints_list : int list -> int list
@@ -148,6 +153,16 @@ let test_mut_and_lifetime_args () =
     "The root holds the replacement" "replacement"
     (Rust.replace_rooted "original" "replacement")
 
+(* OCaml stores a record whose fields are all floats as a flat block of
+   unboxed doubles, so converting one must not treat its fields as values. *)
+let test_float_record () =
+  let made = Rust.make_point 0.5 7.0 in
+  Alcotest.(check (pair (float 0.) (float 0.)))
+    "Built from Rust" (0.5, 7.0) (made.x, made.y);
+  let doubled = Rust.double_point { x = 1.5; y = -2.25 } in
+  Alcotest.(check (pair (float 0.) (float 0.)))
+    "Both coordinates doubled" (3.0, -4.5) (doubled.x, doubled.y)
+
 let test_increment_ints_list () =
   let expected = [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10 ] in
   let result = Rust.increment_ints_list [ 0; 1; 2; 3; 4; 5; 6; 7; 8; 9 ] in
@@ -232,13 +247,14 @@ let test_polymorphic_variant_payload_survives_gc () =
 
 let test_interpret_polymorphic_movement () =
   let expected =
-    [ "`RotateLeft"; "`Step(10)"; "`Expand(1, 2)" ]
+    [ "`RotateLeft"; "`Step(10)"; "`Expand(1, 2)"; "`Move(3, 4)" ]
   in
   let result =
     [
       Rust.string_of_polymorphic_movement `RotateLeft;
       Rust.string_of_polymorphic_movement (`Step 10);
       Rust.string_of_polymorphic_movement (`Expand (1, 2));
+      Rust.string_of_polymorphic_movement (`Move (3, 4));
     ]
   in
   Alcotest.(check (list string))
@@ -505,6 +521,7 @@ let () =
           test_case "Rust.increment_bytes" `Quick test_increment_bytes;
           test_case "mut and lifetime arguments" `Quick
             test_mut_and_lifetime_args;
+          test_case "Float record" `Quick test_float_record;
           test_case "Rust.string_of_bytes" `Quick test_string_of_bytes;
           test_case "Rust.increment_ints_list" `Quick test_increment_ints_list;
           test_case "Rust.increment_ints_uniform_array" `Quick

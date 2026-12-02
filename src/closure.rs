@@ -15,6 +15,9 @@ pub struct OCamlClosure(*const RawOCaml);
 unsafe impl Sync for OCamlClosure {}
 
 impl OCamlClosure {
+    /// Returns the function registered from OCaml with
+    /// `Callback.register name`, or `None` if no value is registered under
+    /// `name` or the registered value is not a function.
     pub fn named(name: &str) -> Option<OCamlClosure> {
         let named = unsafe {
             let s = match std::ffi::CString::new(name) {
@@ -23,11 +26,16 @@ impl OCamlClosure {
             };
             caml_named_value(s.as_ptr())
         };
-        if named.is_null() || unsafe { tag_val(*named) } != tag::CLOSURE {
-            None
-        } else {
-            Some(OCamlClosure(named))
+        if named.is_null() {
+            return None;
         }
+        // Only a block has a tag to read. A function is a closure block, or,
+        // for every function but the first of a `let rec ... and ...`, an
+        // infix pointer into the closure block they share.
+        let value = unsafe { *named };
+        let is_function = ocaml_sys::is_block(value)
+            && matches!(unsafe { tag_val(value) }, tag::CLOSURE | tag::INFIX);
+        is_function.then_some(OCamlClosure(named))
     }
 
     pub fn call<'a, T, R>(&self, cr: &'a mut OCamlRuntime, arg: OCamlRef<T>) -> OCaml<'a, R> {
