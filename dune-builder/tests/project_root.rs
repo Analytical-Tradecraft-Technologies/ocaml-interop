@@ -8,18 +8,29 @@ use ocaml_interop_dune_builder::DuneBuilder;
 /// A dune stanza building `main.ml` into one complete object, `main.exe.o`.
 const MAIN_OBJECT: &str = "(executable (name main) (modes object))\n";
 
+/// Builds `main.exe.o` from `source_dir` in a fresh project whose root holds
+/// `dune-project` and which also holds each file in `markers` (such as a
+/// nested `dune-project` or `dune-workspace`), then asserts that the object
+/// is read from `expected_object`. Paths are relative to the project root.
+fn assert_object_read_from(name: &str, markers: &[&str], source_dir: &str, expected_object: &str) {
+    let project = TempProject::new(name);
+    for marker in markers {
+        project.write(marker, "(lang dune 3.0)\n");
+    }
+    project.write_program(source_dir, MAIN_OBJECT, &["main"]);
+
+    let objects = DuneBuilder::new(project.root().join(source_dir)).build("main.exe.o");
+
+    assert_eq!(objects, vec![project.root().join(expected_object)]);
+}
+
 /// A source directory that itself holds `dune-project` is the project root:
 /// the search must check the given directory, not only its ancestors. The
 /// test project lives outside any other dune project, so a search that starts
 /// at the parent finds nothing and `DuneBuilder::new` panics.
 #[test]
 fn source_directory_holding_dune_project_is_the_root() {
-    let project = TempProject::new("project-root");
-    project.write_program("", MAIN_OBJECT, &["main"]);
-
-    let objects = DuneBuilder::new(project.root()).build("main.exe.o");
-
-    assert_eq!(objects, vec![project.build_output("main.exe.o")]);
+    assert_object_read_from("project-root", &[], "", "_build/default/main.exe.o");
 }
 
 /// When the source directory's `dune-project` is nested inside another dune
@@ -28,13 +39,12 @@ fn source_directory_holding_dune_project_is_the_root() {
 /// than the nearest `dune-project`.
 #[test]
 fn nested_dune_project_builds_under_the_outermost_root() {
-    let project = TempProject::new("nested-project-root");
-    project.write("inner/dune-project", "(lang dune 3.0)\n");
-    project.write_program("inner", MAIN_OBJECT, &["main"]);
-
-    let objects = DuneBuilder::new(project.root().join("inner")).build("main.exe.o");
-
-    assert_eq!(objects, vec![project.build_output("inner/main.exe.o")]);
+    assert_object_read_from(
+        "nested-project-root",
+        &["inner/dune-project"],
+        "inner",
+        "_build/default/inner/main.exe.o",
+    );
 }
 
 /// A `dune-workspace` file takes precedence over `dune-project` files: dune
@@ -42,13 +52,10 @@ fn nested_dune_project_builds_under_the_outermost_root() {
 /// `dune-project` encloses it, and the builder must pick the same root.
 #[test]
 fn workspace_file_takes_precedence_over_outer_project() {
-    let project = TempProject::new("workspace-root");
-    project.write("inner/dune-project", "(lang dune 3.0)\n");
-    project.write("inner/dune-workspace", "(lang dune 3.0)\n");
-    project.write_program("inner/src", MAIN_OBJECT, &["main"]);
-
-    let objects = DuneBuilder::new(project.root().join("inner/src")).build("main.exe.o");
-
-    let inner_build = project.root().join("inner/_build/default");
-    assert_eq!(objects, vec![inner_build.join("src/main.exe.o")]);
+    assert_object_read_from(
+        "workspace-root",
+        &["inner/dune-project", "inner/dune-workspace"],
+        "inner/src",
+        "inner/_build/default/src/main.exe.o",
+    );
 }
