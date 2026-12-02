@@ -74,6 +74,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   destructors. The handlers stay pending and run once control is back in
   OCaml.
 
+- Calling an OCaml function by name (`ocaml!`, `OCamlClosure::named`) now
+  works for every function of a `let rec ... and ...`, not only the first:
+  the others are infix pointers into a shared closure block, which were
+  reported as not registered. Looking up a name registered to a value that is
+  not a block, such as an integer, now fails cleanly instead of reading a
+  header that does not exist.
+
 - `OCamlRuntime::with_domain_lock` no longer deadlocks when the calling thread
   already holds the runtime lock, as inside an exported function, an
   `OCamlExecutor` job, or another `with_domain_lock`. It now panics with a

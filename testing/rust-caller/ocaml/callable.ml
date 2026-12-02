@@ -85,6 +85,11 @@ let double_u16_array arr =
   done
 
 
+(* Mutually recursive functions: [is_odd] is an infix pointer into the
+   closure block shared with [is_even]. *)
+let rec is_even n = n = 0 || is_odd (n - 1)
+and is_odd n = n <> 0 && is_even (n - 1)
+
 let () =
   Callback.register "increment_bytes" increment_bytes;
   Callback.register "decrement_bytes" decrement_bytes;
@@ -103,3 +108,6 @@ let () =
   Callback.register "gc_compact" Gc.compact;
   Callback.register "reverse_list_and_compact" reverse_list_and_compact;
   Callback.register "double_u16_array" double_u16_array;
+  Callback.register "is_even" is_even;
+  Callback.register "is_odd" is_odd;
+  Callback.register "not_a_closure" 0
