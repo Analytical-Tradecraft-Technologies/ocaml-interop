@@ -42,23 +42,17 @@ thread_local! {
 }
 
 /// RAII guard for the OCaml runtime.
+///
+/// It only owns the runtime's lifetime; it is not an [`OCamlRuntime`] handle.
+/// [`OCamlRuntime::init`] releases the runtime lock before returning the
+/// guard, so OCaml is reached through [`OCamlRuntime::with_domain_lock`].
 pub struct OCamlRuntimeStartupGuard {
     _not_send_sync: PhantomData<*const ()>,
 }
 
-impl Deref for OCamlRuntimeStartupGuard {
-    type Target = OCamlRuntime;
-
-    fn deref(&self) -> &OCamlRuntime {
-        unsafe { internal::recover_runtime_handle() }
-    }
-}
-
-impl DerefMut for OCamlRuntimeStartupGuard {
-    fn deref_mut(&mut self) -> &mut OCamlRuntime {
-        unsafe { internal::recover_runtime_handle_mut() }
-    }
-}
+// The guard must never become a way to reach the runtime: `init` releases the
+// runtime lock before returning it.
+static_assertions::assert_not_impl_any!(OCamlRuntimeStartupGuard: Deref, DerefMut);
 
 /// Per-thread handle to the OCaml runtime.
 ///

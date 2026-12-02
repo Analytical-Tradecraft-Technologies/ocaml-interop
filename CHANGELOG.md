@@ -28,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `OCamlRuntimeStartupGuard` no longer implements `Deref`/`DerefMut` to
+  `OCamlRuntime`. `OCamlRuntime::init` releases the runtime lock before
+  returning the guard, so using the guard as a runtime handle ran OCaml code
+  without the lock (allocating through it aborted with "no domain lock held"),
+  and let `OCaml` values borrowed from it outlive a garbage collection. Use
+  `OCamlRuntime::with_domain_lock` to reach OCaml. This is a breaking change
+  for code that dereferenced the guard.
+
 - Releasing the OCaml runtime lock from Rust no longer runs pending OCaml
   signal handlers. This covers `OCamlRuntime::releasing_runtime`, the end of
   `OCamlRuntime::with_domain_lock`, and `OCamlRuntime::init`. An exception
