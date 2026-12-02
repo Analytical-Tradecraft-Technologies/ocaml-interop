@@ -33,6 +33,14 @@ enum Movement {
     RotateRight,
 }
 
+/// A polymorphic variant whose case has a single payload, converted by
+/// `#[derive(ToOCaml)]`.
+#[derive(ToOCaml)]
+#[ocaml(polymorphic_variant)]
+enum Labelled {
+    Text(String),
+}
+
 #[derive(FromOCaml)]
 #[ocaml(polymorphic_variant)]
 enum PolymorphicMovement {
@@ -718,4 +726,21 @@ mod dynbox_threads {
         counter.borrowers.fetch_sub(1, Ordering::SeqCst);
         shared.to_ocaml(cr)
     }
+}
+
+/// Returns `` `Text "item <i>" `` for each `i` below `count`, in order.
+///
+/// Each payload is a fresh string, and allocating the variant's block can run
+/// a minor GC that moves it, so a payload that is not rooted across that
+/// allocation ends up pointing at freed memory.
+#[ocaml_interop::export]
+pub fn rust_labelled_texts(
+    cr: &mut OCamlRuntime,
+    count: OCaml<OCamlInt>,
+) -> OCaml<OCamlList<Labelled>> {
+    let count: i64 = count.to_rust();
+    let items: Vec<Labelled> = (0..count)
+        .map(|i| Labelled::Text(format!("item {i}")))
+        .collect();
+    items.to_ocaml(cr)
 }

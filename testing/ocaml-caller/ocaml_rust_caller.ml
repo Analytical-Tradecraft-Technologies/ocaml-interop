@@ -61,6 +61,7 @@ module Rust = struct
 
   external string_of_polymorphic_movement : movement_polymorphic -> string
     = "rust_string_of_polymorphic_movement"
+  external labelled_texts : int -> [ `Text of string ] list = "rust_labelled_texts"
 
   external call_ocaml_closure : (int -> int) -> (int, string) result
     = "rust_call_ocaml_closure"
@@ -206,6 +207,21 @@ let test_interpret_movement () =
     ]
   in
   Alcotest.(check (list string)) "Interpret a variant" expected result
+
+(* Each `Text payload is converted before its variant block is allocated, and
+   that allocation can run a minor GC. After a full GC every payload must still
+   hold its own string. *)
+let test_polymorphic_variant_payload_survives_gc () =
+  let count = 100_000 in
+  let texts = Rust.labelled_texts count in
+  Gc.full_major ();
+  Alcotest.(check int) "One variant per item" count (List.length texts);
+  List.iteri
+    (fun i (`Text text) ->
+      let expected = Printf.sprintf "item %d" i in
+      if text <> expected then
+        Alcotest.failf "Item %d holds %S instead of %S" i text expected)
+    texts
 
 let test_interpret_polymorphic_movement () =
   let expected =
@@ -502,6 +518,8 @@ let () =
           test_case "Rust.string_of_movement" `Quick test_interpret_movement;
           test_case "Rust.string_of_polymorphic_movement" `Quick
             test_interpret_polymorphic_movement;
+          test_case "Polymorphic variant payload survives a GC" `Quick
+            test_polymorphic_variant_payload_survives_gc;
           test_case "Rust.call_ocaml_closure" `Quick test_call_ocaml_closure;
           test_case "Rust.call_ocaml_closure_and_return_exn" `Quick
             test_call_ocaml_closure_and_return_exn;

@@ -378,14 +378,15 @@ fn test_to_ocaml_polymorphic_enum_with_payloads() {
                                 TAG_HASH
                             }
                         };
-                        let ocaml_payload_field0: ::ocaml_interop::OCaml< <f64 as ::ocaml_interop::DefaultOCamlMapping>::OCamlType> = field0.to_ocaml(cr);
+                        let ocaml_payload_field0: ::ocaml_interop::BoxRoot< <f64 as ::ocaml_interop::DefaultOCamlMapping>::OCamlType> =
+                            field0.to_ocaml(cr).root();
                         unsafe {
                             let block = ::ocaml_interop::internal::caml_alloc(
                                 2usize,
                                 ::ocaml_interop::internal::tag::TAG_POLYMORPHIC_VARIANT,
                             );
                             ::ocaml_interop::internal::store_field(block, 0, polytag);
-                            ::ocaml_interop::internal::store_field(block, 1, ocaml_payload_field0.raw());
+                            ::ocaml_interop::internal::store_field(block, 1, ocaml_payload_field0.get_raw());
                             ::ocaml_interop::OCaml::new(cr, block)
                         }
                     }
