@@ -62,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Boxroot's domain-termination hook on the freed per-domain state (SIGSEGV).
   Boxroot is now torn down after the runtime has shut down.
 
+- `DuneBuilder::new` now finds a `dune-project` file in the OCaml source
+  directory itself, not only in its parents. Where there are several, it uses
+  the outermost, which is the root dune builds under.
+
 - Dropping a `BoxRoot` after the OCaml runtime has shut down no longer writes
   into freed memory. Shutting down frees every Boxroot pool, including the
   slot of a root that is still alive, so such a root now releases nothing when
