@@ -35,6 +35,8 @@ Most OCaml operations mandate that the current thread holds the OCaml domain loc
     -   It ensures that the current thread is registered as an OCaml domain and acquires the OCaml
         runtime lock. The lock is released upon completion of the closure.
     -   All OCaml interactions should typically be performed within this closure.
+    -   It panics if the runtime is not running: before [`OCamlRuntime::init()`](OCamlRuntime::init)
+        has returned, or after the [`OCamlRuntimeStartupGuard`] has been dropped.
 
 ```rust,no_run
 # use ocaml_interop::{OCamlRuntime, OCamlRuntimeStartupGuard, ToOCaml, OCaml};

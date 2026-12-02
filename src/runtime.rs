@@ -6,6 +6,7 @@ use std::{
     cell::UnsafeCell,
     marker::PhantomData,
     ops::{Deref, DerefMut},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
 use crate::{memory::OCamlRef, value::OCaml};
@@ -14,6 +15,11 @@ extern "C" {
     // Part of OCaml's public C API (`caml/signals.h`) in every OCaml 5
     // release; declared here because `ocaml-sys` does not bind it.
     fn caml_enter_blocking_section_no_pending();
+
+    // The number of OCaml domains running, an `atomic_uintnat` that the
+    // runtime exports in OCaml 5.2 through 5.5 (`caml/domain.h`, under
+    // `CAML_INTERNALS`). `AtomicUsize` has the same size and alignment.
+    static caml_num_domains_running: AtomicUsize;
 }
 
 /// Releases the runtime lock held by the calling thread without running
@@ -133,7 +139,11 @@ impl OCamlRuntime {
     ///
     /// # Panics
     ///
-    /// Panics if the calling thread already holds the runtime lock: inside an
+    /// Panics if the OCaml runtime is not running: before
+    /// [`OCamlRuntime::init`] has started it, or after its
+    /// [`OCamlRuntimeStartupGuard`] has shut it down.
+    ///
+    /// Also panics if the calling thread already holds the runtime lock: inside an
     /// exported function, an [`OCamlExecutor`](crate::OCamlExecutor) job, or
     /// another `with_domain_lock`. Code there already has an
     /// `&mut OCamlRuntime` and must use it. Taking the lock again would wait for
@@ -144,6 +154,13 @@ impl OCamlRuntime {
     where
         F: FnOnce(&mut Self) -> T,
     {
+        if !runtime_is_running() {
+            panic!(
+                "OCamlRuntime::with_domain_lock called while the OCaml runtime is not \
+                 running; start it with OCamlRuntime::init and keep the returned guard \
+                 alive while OCaml is in use"
+            );
+        }
         if holds_runtime_lock() {
             panic!(
                 "OCamlRuntime::with_domain_lock called on a thread that already holds \
@@ -157,12 +174,41 @@ impl OCamlRuntime {
 
 impl Drop for OCamlRuntimeStartupGuard {
     fn drop(&mut self) {
+        RUNTIME_SHUT_DOWN.store(true, Ordering::Release);
         unsafe {
             ocaml_sys::caml_leave_blocking_section();
             boxroot_teardown();
             ocaml_sys::caml_shutdown();
         }
     }
+}
+
+/// Set when [`OCamlRuntimeStartupGuard`] shuts the OCaml runtime down.
+///
+/// Only a program that started the runtime with [`OCamlRuntime::init`] has
+/// that guard; a program whose main function is OCaml exits instead of
+/// shutting the runtime down.
+static RUNTIME_SHUT_DOWN: AtomicBool = AtomicBool::new(false);
+
+/// Whether the OCaml runtime has started and not yet shut down.
+///
+/// This must be checked before a thread registers with OCaml:
+/// `caml_c_thread_register` returns 0 both when the runtime is not running and
+/// when the thread is already registered, and entering a runtime that is not
+/// running dereferences null runtime state.
+///
+/// The runtime counts its running domains, and `caml_startup` starts the main
+/// one, so a count of zero means it has not started. That covers programs
+/// whose main function is OCaml as well as [`OCamlRuntime::init`]. The count
+/// cannot tell that the runtime has shut down, because `caml_shutdown` leaves
+/// the last domain counted (`caml_domain_terminate` in runtime/domain.c), so
+/// shutdown is tracked by [`RUNTIME_SHUT_DOWN`].
+fn runtime_is_running() -> bool {
+    // SAFETY: the counter is a static in the OCaml runtime, which is linked
+    // into every program that uses this crate, and it is only accessed
+    // atomically.
+    let started = unsafe { caml_num_domains_running.load(Ordering::Acquire) } > 0;
+    started && !RUNTIME_SHUT_DOWN.load(Ordering::Acquire)
 }
 
 /// Whether the calling thread holds its OCaml domain's runtime lock.

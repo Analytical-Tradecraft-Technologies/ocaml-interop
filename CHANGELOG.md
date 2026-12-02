@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `OCamlRuntime::with_domain_lock` called before `OCamlRuntime::init` no
+  longer crashes. The thread's failed registration with OCaml was mistaken for
+  an earlier one, and entering the runtime then dereferenced null state
+  (SIGSEGV). It now panics with a message saying to start the runtime first,
+  as it also does after the `OCamlRuntimeStartupGuard` has been dropped, where
+  it used to report that the thread already held the runtime lock.
+
 - `OCamlRuntimeStartupGuard` no longer implements `Deref`/`DerefMut` to
   `OCamlRuntime`. `OCamlRuntime::init` releases the runtime lock before
   returning the guard, so using the guard as a runtime handle ran OCaml code
