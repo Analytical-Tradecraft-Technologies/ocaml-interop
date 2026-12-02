@@ -572,22 +572,35 @@ fn test_flexible_parameters_backward_compatibility() {
 }
 
 /// `with_domain_lock` from a thread that already holds the runtime lock must
-/// run the closure rather than wait for the lock it holds. The nested call
-/// runs on a separate thread with a deadline, so a regression fails this test
-/// instead of hanging the whole test binary.
+/// panic rather than wait for the lock it holds, and the outer handle must keep
+/// working. The nested call runs on a separate thread with a deadline, so a
+/// deadlock fails this test instead of hanging the whole test binary.
 #[test]
 fn test_nested_with_domain_lock() {
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let doubled = with_domain_lock(|cr| {
-            let inner = OCamlRuntime::with_domain_lock(|cr| twice(cr, 10));
-            // The outer handle still works after the nested call returns.
-            inner + twice(cr, 1)
+        let outcome = with_domain_lock(|cr| {
+            let nested = std::panic::catch_unwind(|| OCamlRuntime::with_domain_lock(|_| ()));
+            let message = match nested {
+                Ok(()) => "nested call returned".to_owned(),
+                Err(payload) => payload
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+                    .unwrap_or_default(),
+            };
+            (message, twice(cr, 10))
         });
-        done.send(doubled).unwrap();
+        done.send(outcome).unwrap();
     });
     match finished.recv_timeout(std::time::Duration::from_secs(30)) {
-        Ok(result) => assert_eq!(result, 22),
+        Ok((message, doubled)) => {
+            assert!(
+                message.contains("already holds the OCaml runtime lock"),
+                "unexpected outcome of the nested call: {message}"
+            );
+            assert_eq!(doubled, 20);
+        }
         Err(_) => {
             // The deadlocked thread still holds the runtime lock, so the
             // other tests in this binary would hang too.

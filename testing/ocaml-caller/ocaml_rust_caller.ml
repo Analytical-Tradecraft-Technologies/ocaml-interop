@@ -342,11 +342,17 @@ let test_executor () =
         (Base.String.is_substring raised ~substring:"executor_fail called"))
 
 (* An exported function already holds the runtime lock, so with_domain_lock
-   inside it must run its closure instead of waiting for that lock. *)
+   inside it must fail with a Rust panic instead of waiting for that lock. *)
 let test_with_domain_lock_in_export () =
-  Alcotest.(check int)
-    "with_domain_lock inside an export returns" 42
-    (Rust.with_domain_lock_in_export 41)
+  let outcome =
+    match Rust.with_domain_lock_in_export 41 with
+    | n -> "returned " ^ string_of_int n
+    | exception RustPanic message -> message
+  in
+  Alcotest.(check bool)
+    "with_domain_lock inside an export panics" true
+    (Base.String.is_substring outcome
+       ~substring:"already holds the OCaml runtime lock")
 
 (* Sleeps on the Rust thread without releasing the OCaml runtime lock *)
 let test_regular_section () =

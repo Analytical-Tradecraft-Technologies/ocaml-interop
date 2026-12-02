@@ -37,8 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `OCamlRuntime::with_domain_lock` no longer deadlocks when the calling thread
   already holds the runtime lock, as inside an exported function, an
-  `OCamlExecutor` job, or another `with_domain_lock`. It now runs the closure
-  straight away in that case, and the lock stays held afterwards.
+  `OCamlExecutor` job, or another `with_domain_lock`. It now panics with a
+  message saying to use the `OCamlRuntime` handle already in scope.
 
 ### Removed
 

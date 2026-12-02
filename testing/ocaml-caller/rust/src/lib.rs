@@ -506,7 +506,9 @@ pub fn rust_executor_job_errors(
 }
 
 /// Calls `with_domain_lock` from inside an exported function, where this
-/// thread already holds the runtime lock, and returns `x + 1` computed there.
+/// thread already holds the runtime lock. That call must panic, which OCaml
+/// sees as the registered `RustPanic` exception; if it ever returned, this
+/// function would return `x + 1`.
 ///
 /// A watchdog thread ends the process if the nested call has not returned
 /// within 30 seconds, so a regression fails the test run instead of hanging

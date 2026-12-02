@@ -137,18 +137,24 @@ impl OCamlRuntime {
     ///
     /// This is a blocking call that will wait until the OCaml runtime is available.
     ///
-    /// If the calling thread already holds the lock (inside an exported
-    /// function, an [`OCamlExecutor`](crate::OCamlExecutor) job, or another
-    /// `with_domain_lock`), `f` runs straight away and the lock stays held
-    /// afterwards. As with any re-entry, an allocation in `f` can invalidate
-    /// unrooted [`OCaml`] values from the enclosing scope.
+    /// # Panics
+    ///
+    /// Panics if the calling thread already holds the runtime lock: inside an
+    /// exported function, an [`OCamlExecutor`](crate::OCamlExecutor) job, or
+    /// another `with_domain_lock`. Code there already has an
+    /// `&mut OCamlRuntime` and must use it. Taking the lock again would wait for
+    /// this same thread forever, and handing out a second handle would let an
+    /// allocation through it move unrooted [`OCaml`] values that are still
+    /// borrowed from the first one.
     pub fn with_domain_lock<F, T>(f: F) -> T
     where
         F: FnOnce(&mut Self) -> T,
     {
         if holds_runtime_lock() {
-            // Taking the lock again would wait for this same thread forever.
-            return f(unsafe { internal::recover_runtime_handle_mut() });
+            panic!(
+                "OCamlRuntime::with_domain_lock called on a thread that already holds \
+                 the OCaml runtime lock; use the OCamlRuntime handle already in scope"
+            );
         }
         let mut lock = OCamlDomainLock::new();
         f(&mut lock)
@@ -173,6 +179,9 @@ impl Drop for OCamlRuntimeStartupGuard {
 /// runtime/domain.c). Both the runtime's own blocking sections and systhreads'
 /// go through those two functions, so a non-null `Caml_state` means the lock
 /// is held. Threads that never registered with OCaml see null.
+///
+/// `caml_sys_get_domain_state` must return the nullable state
+/// (`Caml_state_opt`) for this check; see c/lib/ocaml_sys_helpers.c.
 fn holds_runtime_lock() -> bool {
     unsafe { !ocaml_sys::caml_sys_get_domain_state().is_null() }
 }
