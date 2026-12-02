@@ -5,7 +5,7 @@ use std::{marker::PhantomData, ops::Deref};
 
 use ocaml_boxroot_sys::{
     boxroot_create, boxroot_delete, boxroot_error_string, boxroot_get, boxroot_get_ref,
-    boxroot_modify, BoxRoot as PrimitiveBoxRoot,
+    boxroot_modify, boxroot_status, BoxRoot as PrimitiveBoxRoot, Status,
 };
 
 use crate::{memory::OCamlCell, OCaml, OCamlRef, OCamlRuntime};
@@ -52,7 +52,12 @@ impl<T> BoxRoot<T> {
 
 impl<T> Drop for BoxRoot<T> {
     fn drop(&mut self) {
-        unsafe { boxroot_delete(self.boxroot) }
+        // Tearing Boxroot down frees every pool, including the slot this root
+        // occupies, so a root that outlives the teardown has nothing left to
+        // release. Deleting it would write into freed memory.
+        if matches!(unsafe { boxroot_status() }, Status::Running) {
+            unsafe { boxroot_delete(self.boxroot) }
+        }
     }
 }
 
