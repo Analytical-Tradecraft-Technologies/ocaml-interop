@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `char` is no longer a bigarray element type. OCaml's `char` bigarrays have
+  1-byte elements and a Rust `char` is 4 bytes, so converting a `&[char]` into
+  an `Array1<char>` copied four times as many bytes as OCaml had allocated,
+  overflowing the heap, and borrowing one read past its end. Each element type
+  now also has a compile-time check that its size matches OCaml's. This is a
+  breaking change for code that used `Array1<char>`; use `Array1<u8>` instead.
+
 - `OCaml::box_value` (and `alloc_box`) now require the boxed value to be
   `Send + Sync`. The GC drops a `DynBox` on whichever thread runs its
   finalizer, and several domains can borrow the same box at once, so boxing an
