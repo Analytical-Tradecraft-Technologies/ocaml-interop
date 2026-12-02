@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now also has a compile-time check that its size matches OCaml's. This is a
   breaking change for code that used `Array1<char>`; use `Array1<u8>` instead.
 
+- `ocaml-interop-inspect` reports an infix closure (any function after the
+  first in a `let rec ... and ...`) without reading its fields. It treated
+  one as an ordinary block and followed its code pointers as values, which
+  crashed.
+
 - `OCaml::box_value` (and `alloc_box`) now require the boxed value to be
   `Send + Sync`. The GC drops a `DynBox` on whichever thread runs its
   finalizer, and several domains can borrow the same box at once, so boxing an
