@@ -8,7 +8,7 @@ use ocaml_sys::{
     field as field_val, is_block, is_long, tag_val, wosize_val, Value as RawOCaml, CLOSURE,
     DOUBLE_ARRAY, NO_SCAN, STRING, TAG_CONS, TAG_SOME,
 };
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::fmt;
 
 /// Maximum depth for recursive inspection to avoid infinite loops
@@ -34,7 +34,7 @@ impl ValueInspector {
     /// The caller must ensure that the `RawOCaml` value is valid and points
     /// to a properly initialized OCaml value.
     pub unsafe fn inspect(raw: RawOCaml) -> Self {
-        let repr = Self::inspect_value_recursive(raw, 0, &mut HashSet::new());
+        let repr = Self::inspect_value_recursive(raw, 0, &mut HashMap::new());
         ValueInspector { repr }
     }
 
@@ -50,12 +50,13 @@ impl ValueInspector {
 
     /// Recursively inspect an OCaml value with depth tracking.
     ///
-    /// `expanded` holds the blocks whose fields this inspection has already
-    /// expanded; see [`Self::inspect_regular_block`].
+    /// `expanded` maps each block whose fields this inspection has already
+    /// expanded to the depth it was expanded at; see
+    /// [`Self::inspect_regular_block`].
     unsafe fn inspect_value_recursive(
         raw: RawOCaml,
         depth: usize,
-        expanded: &mut HashSet<RawOCaml>,
+        expanded: &mut HashMap<RawOCaml, usize>,
     ) -> ValueRepr {
         if depth > MAX_DEPTH {
             return ValueRepr::Error {
@@ -110,7 +111,7 @@ impl ValueInspector {
     unsafe fn inspect_block(
         raw: RawOCaml,
         depth: usize,
-        expanded: &mut HashSet<RawOCaml>,
+        expanded: &mut HashMap<RawOCaml, usize>,
     ) -> ValueRepr {
         let tag = tag_val(raw);
         let size = wosize_val(raw);
@@ -175,19 +176,25 @@ impl ValueInspector {
 
     /// Inspect a regular block (variant, tuple, record, etc.).
     ///
-    /// A block's fields are expanded only the first time the block is
-    /// reached; later references to it, whether from sharing or from a
-    /// cycle, are reported as back-references. Without this, a block shared
-    /// by every field of its parent is expanded once per path to it, which
-    /// grows exponentially with nesting depth.
+    /// A block's fields are expanded the first time the block is reached.
+    /// A later reference to it, whether from sharing or from a cycle, is
+    /// reported as a back-reference, unless it is shallower than the earlier
+    /// expansion: that one may have been cut off by the depth limit, so the
+    /// block is expanded again to show what it can. Without this tracking, a
+    /// block shared by every field of its parent is expanded once per path to
+    /// it, which grows exponentially with nesting depth; with it, each block
+    /// is expanded at most once per depth level.
     unsafe fn inspect_regular_block(
         raw: RawOCaml,
         tag: u8,
         size: usize,
         depth: usize,
-        expanded: &mut HashSet<RawOCaml>,
+        expanded: &mut HashMap<RawOCaml, usize>,
     ) -> ValueRepr {
-        if !expanded.insert(raw) {
+        if expanded
+            .get(&raw)
+            .is_some_and(|&expanded_at| expanded_at <= depth)
+        {
             return ValueRepr::Error {
                 message: format!(
                     "Back-reference to block {:#x} (tag={}, size={}), already shown",
@@ -195,6 +202,7 @@ impl ValueInspector {
                 ),
             };
         }
+        expanded.insert(raw, depth);
 
         let interpretation = Self::interpret_block_type(tag, size);
 

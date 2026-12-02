@@ -70,3 +70,34 @@ fn cyclic_block_is_reported_as_back_reference() {
         other => panic!("expected a block, got {other}"),
     }
 }
+
+/// A shared block first reached deep enough that the depth limit cuts its
+/// fields off is expanded again when a shorter path reaches it, so its
+/// contents are still shown.
+#[test]
+fn shallower_path_expands_a_depth_truncated_block() {
+    // `Some 42`, reached first through seven single-field wrappers, which
+    // puts it at the depth limit, then directly from the root.
+    let shared = FakeHeap::block(0, &[unsafe { ocaml_sys::val_int(42) }]);
+    let mut wrappers = vec![FakeHeap::block(0, &[shared.block_value()])];
+    for _ in 1..7 {
+        let inner = wrappers.last().expect("starts non-empty").block_value();
+        wrappers.push(FakeHeap::block(0, &[inner]));
+    }
+    let outermost = wrappers.last().expect("non-empty").block_value();
+    let root = FakeHeap::block(0, &[outermost, shared.block_value()]);
+
+    let inspection = unsafe { inspect_raw_value(root.block_value()) };
+
+    let ValueRepr::Block { fields, .. } = inspection.repr() else {
+        panic!("expected the root block, got {}", inspection.repr());
+    };
+    match &fields[1] {
+        ValueRepr::Block { fields, .. } => assert!(
+            matches!(&fields[0], ValueRepr::Immediate { interpretation, .. } if interpretation == "integer 42"),
+            "expected the integer 42, got {}",
+            fields[0]
+        ),
+        other => panic!("expected the shared block to be shown, got {other}"),
+    }
+}
