@@ -24,7 +24,9 @@ jobs:
   macos:
     uses: ./.github/workflows/build-once-platform.yml
     with:
-      os: macos-latest
+      # macos-15 for now: macos-latest (macOS 26) jobs were often cancelled
+      # unstarted, with GitHub reporting macOS arm64 runner capacity constraints.
+      os: macos-15
       ocaml-versions: '["5.5.1"]'
 
   windows:
