@@ -259,7 +259,7 @@ pub mod internal {
     pub use ocaml_boxroot_sys::boxroot_teardown;
     pub use ocaml_sys::caml_hash_variant;
     use std::ffi::CString;
-    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicPtr, Ordering};
 
     // To bypass ocaml_sys::int_val unsafe declaration
     pub fn int_val(val: super::RawOCaml) -> isize {
@@ -308,8 +308,12 @@ pub mod internal {
     /// pointing at the constructor. The constructor itself is an ordinary heap
     /// block that moves when the GC promotes or compacts it, so a cached copy
     /// of the value would go stale. A missing registration is not cached, so a
-    /// registration made later is still found.
-    static RUST_PANIC_EXCEPTION_SLOT: OnceLock<usize> = OnceLock::new();
+    /// registration made later is still found; null means not found yet.
+    ///
+    /// Racing threads can only store the same address, so a plain store is
+    /// enough and no further synchronisation is needed.
+    static RUST_PANIC_EXCEPTION_SLOT: AtomicPtr<super::RawOCaml> =
+        AtomicPtr::new(std::ptr::null_mut());
 
     /// Retrieves the OCaml exception constructor for `RustPanic`.
     ///
@@ -328,18 +332,14 @@ pub mod internal {
     /// This function is unsafe because `ocaml_sys::caml_named_value` interacts with the OCaml
     /// runtime and must be called when the OCaml runtime lock is held and the runtime is initialized.
     unsafe fn get_rust_panic_exception_constructor() -> Option<super::RawOCaml> {
-        let slot = match RUST_PANIC_EXCEPTION_SLOT.get() {
-            Some(&slot) => slot as *const super::RawOCaml,
-            None => {
-                let slot = ocaml_sys::caml_named_value(
-                    c"rust_panic_exn".as_ptr() as *const ocaml_sys::Char
-                );
-                if slot.is_null() {
-                    return None;
-                }
-                *RUST_PANIC_EXCEPTION_SLOT.get_or_init(|| slot as usize) as *const super::RawOCaml
+        let mut slot = RUST_PANIC_EXCEPTION_SLOT.load(Ordering::Acquire);
+        if slot.is_null() {
+            slot = ocaml_sys::caml_named_value(c"rust_panic_exn".as_ptr()).cast_mut();
+            if slot.is_null() {
+                return None;
             }
-        };
+            RUST_PANIC_EXCEPTION_SLOT.store(slot, Ordering::Release);
+        }
         Some(*slot)
     }
 
