@@ -71,3 +71,17 @@ pub struct DynBoxRequiresSend;
 /// # }
 /// ```
 pub struct DynBoxRequiresSync;
+
+// OCaml's char bigarray kind has 1-byte elements and a Rust `char` is 4 bytes,
+// so `char` is not a bigarray element type.
+// Must fail with:
+// error[E0277]: the trait bound `char: BigarrayElt` is not satisfied
+/// ```compile_fail
+/// # use ocaml_interop::*;
+/// # use ocaml_interop::bigarray::Array1;
+/// # fn test(cr: &mut OCamlRuntime) {
+/// let chars = ['a', 'b'];
+/// let array: OCaml<Array1<char>> = chars.as_slice().to_ocaml(cr);
+/// # }
+/// ```
+pub struct NoCharBigarrays;
