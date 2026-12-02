@@ -39,19 +39,32 @@ fn string_with_invalid_utf8_keeps_its_byte_length() {
     assert_eq!(inspect_string(b"a\xffb"), ("a\u{fffd}b".to_string(), 3));
 }
 
+/// Returns the compact, single-line view of an OCaml string holding `text`.
+fn compact_string(text: &str) -> String {
+    let string = FakeHeap::string(text.as_bytes());
+    unsafe { inspect_raw_value(string.block_value()) }.compact()
+}
+
 /// The compact view shortens content longer than 20 bytes. Byte 20 here is
 /// inside a two-byte 'é', so cutting there must back off to the character
 /// boundary instead of panicking.
 #[test]
 fn compact_view_truncates_on_char_boundary() {
-    let text = format!("{}é and more", "a".repeat(19));
-    let string = FakeHeap::string(text.as_bytes());
-    let inspection = unsafe { inspect_raw_value(string.block_value()) };
-
-    let compact = inspection.compact();
+    let compact = compact_string(&format!("{}é and more", "a".repeat(19)));
 
     assert!(
         compact.starts_with(&format!("\"{}...\"", "a".repeat(19))),
         "unexpected compact view: {compact}"
+    );
+}
+
+/// The compact view is one line of quoted text, so newlines, quotes and
+/// backslashes in the content are escaped, whether or not it is truncated.
+#[test]
+fn compact_view_escapes_content() {
+    assert_eq!(compact_string("a\nb\"c\\"), r#""a\nb\"c\\""#);
+    assert_eq!(
+        compact_string("line one\nline two\nline three"),
+        r#""line one\nline two\nli..." (28 bytes)"#
     );
 }

@@ -297,12 +297,18 @@ impl ValueInspector {
             } => {
                 // Content is the string's real text, so the cut backs off to
                 // a character boundary: splitting a multi-byte UTF-8
-                // character would panic.
+                // character would panic. The text is escaped so that a
+                // newline cannot break the single line, and quotes or
+                // backslashes cannot end the quoted text early.
                 if content.len() > 20 {
                     let end = content.floor_char_boundary(20);
-                    format!("\"{}...\" ({} bytes)", &content[..end], byte_length)
+                    format!(
+                        "\"{}...\" ({} bytes)",
+                        content[..end].escape_debug(),
+                        byte_length
+                    )
                 } else {
-                    format!("\"{}\"", content)
+                    format!("\"{}\"", content.escape_debug())
                 }
             }
             ValueRepr::Block {
