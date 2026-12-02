@@ -77,6 +77,10 @@ module Rust = struct
   external rust_rust_add_7ints :
     int -> int -> int -> int -> int -> int -> int -> int
     = "rust_rust_add_7ints_byte" "rust_rust_add_7ints"
+  external count_true :
+    (bool[@untagged]) -> (bool[@untagged]) -> (bool[@untagged]) ->
+    (bool[@untagged]) -> (bool[@untagged]) -> (bool[@untagged]) ->
+    (int[@untagged]) = "rust_count_true_byte" "rust_count_true"
   external rust_should_panic_with_message : string -> bool -> unit = "rust_should_panic_with_message"
   external panic_while_releasing_lock : string -> bool -> unit = "rust_panic_while_releasing_lock"
   external release_with_pending_signal : unit -> unit = "rust_release_with_pending_signal"
@@ -279,6 +283,13 @@ let test_call_ocaml_closure_and_return_exn () =
   let exn = Alcotest.of_pp Base.Exn.pp in
   Alcotest.(check (list (result int exn)))
     "Call a closure and return exn" expected result
+
+(* An export with [bool] arguments and a bytecode stub compiles and passes
+   each [bool] through. *)
+let test_bool_args_with_bytecode_stub () =
+  Alcotest.(check int)
+    "Count the true arguments" 4
+    (Rust.count_true true false true true false true)
 
 let test_byte_function () =
   let expected = 1 + 2 + 3 + 4 + 5 + 6 + 7 in
@@ -541,6 +552,8 @@ let () =
           test_case "Rust.call_ocaml_closure_and_return_exn" `Quick
             test_call_ocaml_closure_and_return_exn;
           test_case "Rust.rust_rust_add_7ints" `Quick test_byte_function;
+          test_case "bool arguments with a bytecode stub" `Quick
+            test_bool_args_with_bytecode_stub;
           test_case "Rust.rust_should_panic_with_message" `Quick test_rust_panic_with_message;
           test_case "Rust.panic_while_releasing_lock" `Quick test_panic_while_releasing_lock;
           test_case "RustPanic exception survives a GC" `Quick

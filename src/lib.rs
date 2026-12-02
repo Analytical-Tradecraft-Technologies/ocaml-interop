@@ -267,6 +267,12 @@ pub mod internal {
         unsafe { ocaml_sys::int_val(val) }
     }
 
+    /// Converts an OCaml `bool` to Rust. A bytecode stub receives every
+    /// argument as an OCaml value, so a `bool` argument arrives tagged.
+    pub fn bool_val(val: super::RawOCaml) -> bool {
+        int_val(val) != 0
+    }
+
     /// Allocates a record whose fields are all floats, holding `values` in
     /// field order. OCaml stores such a record as a `Double_array_tag` block
     /// of unboxed doubles, the same layout as a `floatarray`.

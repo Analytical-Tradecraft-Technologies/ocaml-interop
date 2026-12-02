@@ -303,6 +303,26 @@ pub fn rust_call_ocaml_closure_and_return_exn(
     }
 }
 
+/// Counts how many of six `bool` arguments are true. It takes six so that
+/// its bytecode stub uses the many-argument convention it is generated for.
+#[ocaml_interop::export(bytecode = "rust_count_true_byte")]
+pub fn rust_count_true(
+    _cr: &mut OCamlRuntime,
+    a: bool,
+    b: bool,
+    c: bool,
+    d: bool,
+    e: bool,
+    f: bool,
+) -> isize {
+    [a, b, c, d, e, f]
+        .into_iter()
+        .filter(|&flag| flag)
+        .count()
+        .try_into()
+        .expect("at most six")
+}
+
 #[ocaml_interop::export(bytecode = "rust_rust_add_7ints_byte")]
 pub fn rust_rust_add_7ints(
     cr: &mut OCamlRuntime,
