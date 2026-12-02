@@ -74,6 +74,7 @@ module Rust = struct
   external panic_while_releasing_lock : string -> bool -> unit = "rust_panic_while_releasing_lock"
   external release_with_pending_signal : unit -> unit = "rust_release_with_pending_signal"
   external release_completed : unit -> bool = "rust_release_completed"
+  external with_domain_lock_in_export : int -> int = "rust_with_domain_lock_in_export"
   external executor_create : unit -> unit = "rust_executor_create"
   external executor_run : unit -> unit = "rust_executor_run"
   external executor_close : unit -> unit = "rust_executor_close"
@@ -340,6 +341,19 @@ let test_executor () =
         "An OCaml exception in a job is reported" true
         (Base.String.is_substring raised ~substring:"executor_fail called"))
 
+(* An exported function already holds the runtime lock, so with_domain_lock
+   inside it must fail with a Rust panic instead of waiting for that lock. *)
+let test_with_domain_lock_in_export () =
+  let outcome =
+    match Rust.with_domain_lock_in_export 41 with
+    | n -> "returned " ^ string_of_int n
+    | exception RustPanic message -> message
+  in
+  Alcotest.(check bool)
+    "with_domain_lock inside an export panics" true
+    (Base.String.is_substring outcome
+       ~substring:"already holds the OCaml runtime lock")
+
 (* Sleeps on the Rust thread without releasing the OCaml runtime lock *)
 let test_regular_section () =
   let before = Unix.gettimeofday () in
@@ -378,6 +392,8 @@ let () =
           test_case "Rust.make_error" `Quick test_make_error;
           test_case "Rust.sleep_releasing" `Quick test_blocking_section;
           test_case "Rust.sleep" `Quick test_regular_section;
+          test_case "with_domain_lock inside an export" `Quick
+            test_with_domain_lock_in_export;
           test_case "Rust.release_with_pending_signal" `Quick
             test_release_defers_pending_signal;
           test_case "OCamlExecutor" `Quick test_executor;

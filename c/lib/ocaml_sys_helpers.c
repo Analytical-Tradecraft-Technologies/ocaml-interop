@@ -23,7 +23,11 @@ void caml_sys_store_double_field(value v, mlsize_t i, double d)
   Store_double_flat_field(v, i, d);
 }
 
-caml_domain_state *caml_sys_get_domain_state(void) { return Caml_state; }
+/* Caml_state_opt rather than Caml_state: OCamlRuntime::with_domain_lock calls
+   this to test whether the thread holds the runtime lock, so a null result is
+   expected, and Caml_state asserts that it is non-null in DEBUG builds. The
+   two are otherwise identical. */
+caml_domain_state *caml_sys_get_domain_state(void) { return Caml_state_opt; }
 
 /* Called once by the library's OCaml module when the program starts. Its only
    job is to make the linker keep this object and boxroot.c. They are linked

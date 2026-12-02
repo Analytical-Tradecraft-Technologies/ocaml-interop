@@ -130,10 +130,26 @@ impl OCamlRuntime {
     /// Run f with the OCaml lock held (enter / leave automatically).
     ///
     /// This is a blocking call that will wait until the OCaml runtime is available.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the calling thread already holds the runtime lock: inside an
+    /// exported function, an [`OCamlExecutor`](crate::OCamlExecutor) job, or
+    /// another `with_domain_lock`. Code there already has an
+    /// `&mut OCamlRuntime` and must use it. Taking the lock again would wait for
+    /// this same thread forever, and handing out a second handle would let an
+    /// allocation through it move unrooted [`OCaml`] values that are still
+    /// borrowed from the first one.
     pub fn with_domain_lock<F, T>(f: F) -> T
     where
         F: FnOnce(&mut Self) -> T,
     {
+        if holds_runtime_lock() {
+            panic!(
+                "OCamlRuntime::with_domain_lock called on a thread that already holds \
+                 the OCaml runtime lock; use the OCamlRuntime handle already in scope"
+            );
+        }
         let mut lock = OCamlDomainLock::new();
         f(&mut lock)
     }
@@ -147,6 +163,21 @@ impl Drop for OCamlRuntimeStartupGuard {
             ocaml_sys::caml_shutdown();
         }
     }
+}
+
+/// Whether the calling thread holds its OCaml domain's runtime lock.
+///
+/// OCaml 5 sets the thread-local `Caml_state` when a thread acquires its
+/// domain lock and clears it when the thread releases it
+/// (`caml_acquire_domain_lock` and `caml_release_domain_lock` in
+/// runtime/domain.c). Both the runtime's own blocking sections and systhreads'
+/// go through those two functions, so a non-null `Caml_state` means the lock
+/// is held. Threads that never registered with OCaml see null.
+///
+/// `caml_sys_get_domain_state` must return the nullable state
+/// (`Caml_state_opt`) for this check; see c/lib/ocaml_sys_helpers.c.
+fn holds_runtime_lock() -> bool {
+    unsafe { !ocaml_sys::caml_sys_get_domain_state().is_null() }
 }
 
 struct OCamlBlockingSection;
