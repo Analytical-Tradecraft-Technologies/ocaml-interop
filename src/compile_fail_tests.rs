@@ -85,3 +85,34 @@ pub struct DynBoxRequiresSync;
 /// # }
 /// ```
 pub struct NoCharBigarrays;
+// An unrooted argument of an exported function is only valid during the call,
+// so it cannot be stored where it would outlive it.
+// Must fail with:
+// error[E0716]: temporary value dropped while borrowed
+// (argument requires that borrow lasts for `'static`)
+/// ```compile_fail
+/// # use ocaml_interop::*;
+/// # use std::cell::Cell;
+/// thread_local! {
+///     static STASH: Cell<Option<OCaml<'static, String>>> = const { Cell::new(None) };
+/// }
+///
+/// #[ocaml_interop::export]
+/// pub fn stash_argument(cr: &mut OCamlRuntime, text: OCaml<String>) {
+///     STASH.with(|stash| stash.set(Some(text)));
+/// }
+/// ```
+pub struct ExportArgumentsDoNotOutliveTheCall;
+
+// The runtime handle of an exported function is only valid during the call.
+// Must fail with:
+// error[E0716]: temporary value dropped while borrowed
+// (type annotation requires that borrow lasts for `'static`)
+/// ```compile_fail
+/// # use ocaml_interop::*;
+/// #[ocaml_interop::export]
+/// pub fn leak_runtime(cr: &mut OCamlRuntime, _unit: OCaml<()>) {
+///     let leaked: &'static mut OCamlRuntime = cr;
+/// }
+/// ```
+pub struct ExportRuntimeDoesNotOutliveTheCall;

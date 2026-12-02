@@ -39,10 +39,12 @@ fn assert_rejected(attributes: TokenStream, input_function: TokenStream, expecte
     }
 }
 
-/// The line that recovers the runtime handle as `cr` of type `runtime_ty`.
+/// The lines that set up the runtime handle as `cr` of type `runtime_ty`,
+/// borrowed from a value local to the call so that it cannot outlive it.
 fn expected_runtime(runtime_ty: TokenStream) -> TokenStream {
     quote! {
-        let cr : #runtime_ty = unsafe { ::ocaml_interop::internal::recover_runtime_handle_mut() };
+        let mut __ocaml_interop_runtime = unsafe { ::ocaml_interop::internal::ExportRuntime::recover() };
+        let cr : #runtime_ty = &mut __ocaml_interop_runtime;
     }
 }
 
@@ -467,7 +469,8 @@ fn test_noalloc_attribute_simple() {
     let expected = expected_native_fn(
         raw_signature("simple_noalloc_fn", &["_unused"]),
         quote! {
-            let cr : &OCamlRuntime = unsafe { ::ocaml_interop::internal::recover_runtime_handle() };
+            let __ocaml_interop_runtime = unsafe { ::ocaml_interop::internal::ExportRuntime::recover() };
+            let cr : &OCamlRuntime = &__ocaml_interop_runtime;
             #unused
             {};
             ::ocaml_interop::internal::UNIT

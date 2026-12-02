@@ -91,6 +91,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OCamlExecutor` job, or another `with_domain_lock`. It now panics with a
   message saying to use the `OCamlRuntime` handle already in scope.
 
+- A function exported with `#[ocaml_interop::export]` can no longer keep its
+  `OCamlRuntime` handle or its unrooted `OCaml` arguments past the call. The
+  generated code gave the handle a `'static` lifetime, so safe code could store
+  an argument and read it after a garbage collection had moved or freed it.
+  The handle is now borrowed from a value local to the call. This is a
+  breaking change for code that stored either; root values with `BoxRoot` to
+  keep them.
+
 - A panic caught by `#[export]` no longer leaks. Raising the OCaml exception
   leaves the Rust frame without dropping what it owns, so every panic leaked
   its payload and a C copy of its message (about 2.2 KB per panic with a
