@@ -1,9 +1,12 @@
 // Copyright (c) Viable Systems and TezEdge Contributors
 // SPDX-License-Identifier: MIT
 
+use crate::common::{
+    field_processing::create_polymorphic_variant_block, polytag_utils::generate_polytag_hash,
+};
 use crate::to_ocaml::codegen::expand_to_ocaml;
 use pretty_assertions::assert_eq;
-use quote::quote;
+use quote::{format_ident, quote};
 
 #[test]
 fn test_to_ocaml_simple_struct_placeholder() {
@@ -347,6 +350,19 @@ fn test_to_ocaml_polymorphic_enum_with_payloads() {
         }
     };
 
+    // The tag hashes and the variant blocks come from the generator's own
+    // helpers, so this test checks how the cases are assembled around them.
+    let variant_tag = |name: &str| generate_polytag_hash(&format_ident!("{name}"), None);
+    let unit_tag = variant_tag("Unit");
+    let single_tag = variant_tag("Single");
+    let multiple_tag = variant_tag("Multiple");
+    let single_block = create_polymorphic_variant_block(
+        quote! { polytag },
+        quote! { ocaml_payload_field0.get_raw() },
+    );
+    let multiple_block =
+        create_polymorphic_variant_block(quote! { polytag }, quote! { tuple_root.get_raw() });
+
     let expected_impl = quote! {
         unsafe impl ::ocaml_interop::ToOCaml<PolymorphicEnum> for PolymorphicEnum {
             fn to_ocaml<'a>(
@@ -355,51 +371,17 @@ fn test_to_ocaml_polymorphic_enum_with_payloads() {
             ) -> ::ocaml_interop::OCaml<'a, PolymorphicEnum> {
                 match self {
                     PolymorphicEnum::Unit => {
-                        let polytag = {
-                            static mut TAG_HASH: ::ocaml_interop::RawOCaml = 0;
-                            static INIT_TAG_HASH: ::std::sync::Once = ::std::sync::Once::new();
-                            unsafe {
-                                INIT_TAG_HASH.call_once(|| {
-                                    TAG_HASH = ::ocaml_interop::internal::caml_hash_variant("Unit\0".as_ptr());
-                                });
-                                TAG_HASH
-                            }
-                        };
+                        let polytag = #unit_tag;
                         unsafe { ::ocaml_interop::OCaml::new(cr, polytag) }
                     }
                     PolymorphicEnum::Single(ref field0) => {
-                        let polytag = {
-                            static mut TAG_HASH: ::ocaml_interop::RawOCaml = 0;
-                            static INIT_TAG_HASH: ::std::sync::Once = ::std::sync::Once::new();
-                            unsafe {
-                                INIT_TAG_HASH.call_once(|| {
-                                    TAG_HASH = ::ocaml_interop::internal::caml_hash_variant("Single\0".as_ptr());
-                                });
-                                TAG_HASH
-                            }
-                        };
-                        let ocaml_payload_field0: ::ocaml_interop::OCaml< <f64 as ::ocaml_interop::DefaultOCamlMapping>::OCamlType> = field0.to_ocaml(cr);
-                        unsafe {
-                            let block = ::ocaml_interop::internal::caml_alloc(
-                                2usize,
-                                ::ocaml_interop::internal::tag::TAG_POLYMORPHIC_VARIANT,
-                            );
-                            ::ocaml_interop::internal::store_field(block, 0, polytag);
-                            ::ocaml_interop::internal::store_field(block, 1, ocaml_payload_field0.raw());
-                            ::ocaml_interop::OCaml::new(cr, block)
-                        }
+                        let polytag = #single_tag;
+                        let ocaml_payload_field0: ::ocaml_interop::BoxRoot< <f64 as ::ocaml_interop::DefaultOCamlMapping>::OCamlType> =
+                            field0.to_ocaml(cr).root();
+                        #single_block
                     }
                     PolymorphicEnum::Multiple(ref field0, ref field1) => {
-                        let polytag = {
-                            static mut TAG_HASH: ::ocaml_interop::RawOCaml = 0;
-                            static INIT_TAG_HASH: ::std::sync::Once = ::std::sync::Once::new();
-                            unsafe {
-                                INIT_TAG_HASH.call_once(|| {
-                                    TAG_HASH = ::ocaml_interop::internal::caml_hash_variant("Multiple\0".as_ptr());
-                                });
-                                TAG_HASH
-                            }
-                        };
+                        let polytag = #multiple_tag;
 
                         // Create a tuple for the multiple payloads
                         let tuple_root: ::ocaml_interop::BoxRoot<()> = ::ocaml_interop::BoxRoot::new(unsafe {
@@ -412,15 +394,7 @@ fn test_to_ocaml_polymorphic_enum_with_payloads() {
                         let ocaml_field1_for_tuple: ::ocaml_interop::OCaml< <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType> = field1.to_ocaml(cr);
                         unsafe { ::ocaml_interop::internal::store_field(tuple_root.get_raw(), 1usize, ocaml_field1_for_tuple.raw()); }
 
-                        unsafe {
-                            let block = ::ocaml_interop::internal::caml_alloc(
-                                2usize,
-                                ::ocaml_interop::internal::tag::TAG_POLYMORPHIC_VARIANT,
-                            );
-                            ::ocaml_interop::internal::store_field(block, 0, polytag);
-                            ::ocaml_interop::internal::store_field(block, 1, tuple_root.get_raw());
-                            ::ocaml_interop::OCaml::new(cr, block)
-                        }
+                        #multiple_block
                     }
                 }
             }

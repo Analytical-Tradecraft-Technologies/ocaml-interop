@@ -92,17 +92,21 @@ fn generate_poly_variant_payload(
     let mut setup_ops = Vec::new();
 
     let ocaml_payload_value_expr = if field_count == 1 {
-        // Single field case - direct conversion
+        // Single field case - the payload is stored directly in the variant
+        // block. It is converted before that block is allocated, and the
+        // allocation can run a GC that moves it, so it is rooted until it has
+        // been stored.
         let field_rep = &variant_rep.fields[0];
         let field_ident = &field_idents[0];
         let ocaml_payload_var = Ident::new(&format!("ocaml_payload_{field_ident}"), field_rep.span);
 
         let ocaml_type = get_ocaml_type(field_rep, TypeDirection::ToOCaml);
         setup_ops.push(quote! {
-            let #ocaml_payload_var: ::ocaml_interop::OCaml<#ocaml_type> = #field_ident.to_ocaml(cr);
+            let #ocaml_payload_var: ::ocaml_interop::BoxRoot<#ocaml_type> =
+                #field_ident.to_ocaml(cr).root();
         });
 
-        quote! { #ocaml_payload_var.raw() }
+        quote! { #ocaml_payload_var.get_raw() }
     } else {
         // Multiple fields case - tuple conversion
         let tuple_root_var = Ident::new("tuple_root", variant_rep.span);

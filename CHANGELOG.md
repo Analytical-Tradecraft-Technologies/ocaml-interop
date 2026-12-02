@@ -79,6 +79,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now replaced with U+FFFD, as when converting an OCaml `string`. Convert into
   `Vec<u8>` to keep the exact bytes.
 
+- `#[derive(ToOCaml)]` on a polymorphic variant whose case has a single
+  payload now roots the payload while it allocates the variant's block. A
+  garbage collection run by that allocation could move the payload, leaving
+  the variant pointing at freed memory.
+
 ### Removed
 
 - All struct/enum mapping declarative macros. Use the derive macros instead.
