@@ -222,14 +222,14 @@ fn main() {
         // .with_dune_invocation(DuneInvocation::System) // If opam exec is not desired
 
     // The target for Dune to build. For `(executables (names math_ops_exe) (modes object))`,
-    // a common target that ensures all necessary .o files are built is `<name>.exe.o` or just `<name>.exe`.
-    // DuneBuilder will then collect the .o files from the output directory.
+    // the target is `<name>.exe.o`, one object holding the OCaml runtime, the program and its C stubs.
+    // DuneBuilder will then return the path of that object file.
     let dune_target = "math_ops.exe.o";
     // Or, depending on your Dune setup and what you want to build, it could be just `ocaml_lib_name`
     // if that target is defined to produce the necessary objects.
 
     // This command executes `dune build <dune_target>` within the ocaml_math_lib directory.
-    // `build()` returns a list of .o files found in the build output directory for ocaml_lib_source_dir.
+    // `build()` returns the object file dune built for the target, and no other .o files.
     let o_files = builder.build(&dune_target);
 
     if o_files.is_empty() {
@@ -240,7 +240,7 @@ fn main() {
     }
 
     // --- Compile the collected .o files into a static library ---
-    // The `cc` crate will compile these OCaml .o files (and any C stubs if they were also collected)
+    // The `cc` crate will compile these OCaml .o files (C stubs are already inside the .exe.o)
     // into a static library (e.g., libocaml_math_compiled_archive.a) and tell Cargo how to link it.
     let mut cc_build = cc::Build::new();
     for o_file in &o_files {
