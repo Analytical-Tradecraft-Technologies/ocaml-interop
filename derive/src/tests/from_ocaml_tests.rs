@@ -155,8 +155,13 @@ mod tests {
             unsafe impl :: ocaml_interop :: FromOCaml < Point > for Point {
                 fn from_ocaml(v: :: ocaml_interop :: OCaml < Point >) -> Self {
                     unsafe {
-                        let rust_field_0 = v.field::< <f64 as :: ocaml_interop :: DefaultOCamlMapping>::OCamlType >(0).to_rust();
-                        let rust_field_1 = v.field::< <f64 as :: ocaml_interop :: DefaultOCamlMapping>::OCamlType >(1).to_rust();
+                        assert_eq!(
+                            v.tag_value(),
+                            ::ocaml_interop::internal::tag::DOUBLE_ARRAY,
+                            "expected a record whose fields are all floats"
+                        );
+                        let rust_field_0: f64 = ::ocaml_interop::internal::double_field(v.raw(), 0usize);
+                        let rust_field_1: f64 = ::ocaml_interop::internal::double_field(v.raw(), 1usize);
                         Self {
                             x: rust_field_0,
                             y: rust_field_1

@@ -35,11 +35,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now also has a compile-time check that its size matches OCaml's. This is a
   breaking change for code that used `Array1<char>`; use `Array1<u8>` instead.
 
+- `ocaml-interop-inspect` reports an infix closure (any function after the
+  first in a `let rec ... and ...`) without reading its fields. It treated
+  one as an ordinary block and followed its code pointers as values, which
+  crashed.
+
 - `OCaml::box_value` (and `alloc_box`) now require the boxed value to be
   `Send + Sync`. The GC drops a `DynBox` on whichever thread runs its
   finalizer, and several domains can borrow the same box at once, so boxing an
   `Rc` or a `Cell` allowed data races from safe code. This is a breaking change
   for code that boxed such values; wrap them in `Arc` and `Mutex` instead.
+
+- `ocaml-interop-inspect` expands each shared block once per inspection and
+  reports later references to it as back-references. A value whose blocks
+  are shared many times was expanded once per path, which grows
+  exponentially, and a cycle was expanded down to the depth limit.
 
 - `OCamlRuntime::with_domain_lock` called before `OCamlRuntime::init` no
   longer crashes. The thread's failed registration with OCaml was mistaken for
@@ -48,6 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as it also does after the `OCamlRuntimeStartupGuard` has been dropped, where
   it used to report that the thread already held the runtime lock.
 
+- `Display` for `ocaml_interop_inspect::ValueRepr` no longer panics on long
+  string content that is not ASCII. It cut the shown content at byte 50,
+  which can fall inside a character.
+
 - `OCamlRuntimeStartupGuard` no longer implements `Deref`/`DerefMut` to
   `OCamlRuntime`. `OCamlRuntime::init` releases the runtime lock before
   returning the guard, so using the guard as a runtime handle ran OCaml code
@@ -55,6 +69,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and let `OCaml` values borrowed from it outlive a garbage collection. Use
   `OCamlRuntime::with_domain_lock` to reach OCaml. This is a breaking change
   for code that dereferenced the guard.
+
+- The derive macros now read every `#[ocaml(...)]` attribute on an item,
+  variant or field. Only the first was read, so settings in later ones, such
+  as `#[ocaml(polymorphic_variant)]`, were silently ignored, and unknown
+  settings in them went unreported.
 
 - Dropping the `OCamlRuntimeStartupGuard` no longer crashes once a garbage
   collection has scanned Boxroot roots on the thread that drops it. Boxroot was
@@ -74,10 +93,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   destructors. The handlers stay pending and run once control is back in
   OCaml.
 
+- Calling an OCaml function by name (`ocaml!`, `OCamlClosure::named`) now
+  works for every function of a `let rec ... and ...`, not only the first:
+  the others are infix pointers into a shared closure block, which were
+  reported as not registered. Looking up a name registered to a value that is
+  not a block, such as an integer, now fails cleanly instead of reading a
+  header that does not exist.
+
 - `OCamlRuntime::with_domain_lock` no longer deadlocks when the calling thread
   already holds the runtime lock, as inside an exported function, an
   `OCamlExecutor` job, or another `with_domain_lock`. It now panics with a
   message saying to use the `OCamlRuntime` handle already in scope.
+
+- A function exported with `#[ocaml_interop::export]` can no longer keep its
+  `OCamlRuntime` handle or its unrooted `OCaml` arguments past the call. The
+  generated code gave the handle a `'static` lifetime, so safe code could store
+  an argument and read it after a garbage collection had moved or freed it.
+  The handle is now borrowed from a value local to the call. This is a
+  breaking change for code that stored either; root values with `BoxRoot` to
+  keep them.
 
 - A panic caught by `#[export]` no longer leaks. Raising the OCaml exception
   leaves the Rust frame without dropping what it owns, so every panic leaked
@@ -91,10 +125,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now replaced with U+FFFD, as when converting an OCaml `string`. Convert into
   `Vec<u8>` to keep the exact bytes.
 
+- `#[derive(ToOCaml)]` and `#[derive(FromOCaml)]` on a struct whose named
+  fields are all `f64` now use OCaml's layout for a record whose fields are
+  all floats: a flat block of unboxed doubles. They used a block of boxed
+  floats, so OCaml read pointers as numbers, and converting such a record
+  from OCaml panicked.
+
 - `#[derive(ToOCaml)]` on a polymorphic variant whose case has a single
   payload now roots the payload while it allocates the variant's block. A
   garbage collection run by that allocation could move the payload, leaving
   the variant pointing at freed memory.
+
+- `#[derive(FromOCaml)]` on a polymorphic variant now reads a tuple case with
+  several payload values, such as `` `Move of int * int ``, from the tuple
+  OCaml stores in the variant's payload field. It read them as consecutive
+  fields of the variant block instead, returning garbage or panicking.
 
 ### Removed
 

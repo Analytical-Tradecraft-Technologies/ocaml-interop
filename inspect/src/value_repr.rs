@@ -121,9 +121,11 @@ impl fmt::Display for ValueRepr {
                 content,
                 byte_length,
             } => {
-                // Show escaped string content, truncated if too long
+                // Show escaped string content, truncated if too long. The cut
+                // backs off to a character boundary so that multi-byte UTF-8
+                // text is never split, which would panic.
                 let display_content = if content.len() > 50 {
-                    format!("{}...", &content[..50])
+                    format!("{}...", &content[..content.floor_char_boundary(50)])
                 } else {
                     content.clone()
                 };
