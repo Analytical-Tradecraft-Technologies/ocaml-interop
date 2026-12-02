@@ -35,6 +35,7 @@ module Rust = struct
   [@@unboxed] [@@noalloc]
 
   external increment_bytes : bytes -> int -> bytes = "rust_increment_bytes"
+  external replace_rooted : string -> string -> string = "rust_replace_rooted"
   external string_of_bytes : bytes -> string = "rust_string_of_bytes"
 
   external increment_ints_list : int list -> int list
@@ -140,6 +141,12 @@ let test_string_of_bytes () =
   Alcotest.(check string)
     "Invalid UTF-8 is replaced" "a\xef\xbf\xbdb"
     (Rust.string_of_bytes (Bytes.of_string "a\xffb"))
+
+(* Exported arguments may be declared [mut] or with an explicit lifetime. *)
+let test_mut_and_lifetime_args () =
+  Alcotest.(check string)
+    "The root holds the replacement" "replacement"
+    (Rust.replace_rooted "original" "replacement")
 
 let test_increment_ints_list () =
   let expected = [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10 ] in
@@ -496,6 +503,8 @@ let () =
           test_case "Rust.twice_boxed_float" `Quick test_twice_boxed_float;
           test_case "Rust.twice_unboxed_float" `Quick test_twice_unboxed_float;
           test_case "Rust.increment_bytes" `Quick test_increment_bytes;
+          test_case "mut and lifetime arguments" `Quick
+            test_mut_and_lifetime_args;
           test_case "Rust.string_of_bytes" `Quick test_string_of_bytes;
           test_case "Rust.increment_ints_list" `Quick test_increment_ints_list;
           test_case "Rust.increment_ints_uniform_array" `Quick
