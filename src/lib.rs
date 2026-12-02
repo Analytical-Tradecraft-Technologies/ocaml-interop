@@ -265,6 +265,35 @@ pub mod internal {
         unsafe { ocaml_sys::int_val(val) }
     }
 
+    /// Allocates a record whose fields are all floats, holding `values` in
+    /// field order. OCaml stores such a record as a `Double_array_tag` block
+    /// of unboxed doubles, the same layout as a `floatarray`.
+    ///
+    /// # Safety
+    ///
+    /// `T` must be an OCaml record type with `values.len()` fields, all of
+    /// type `float`.
+    pub unsafe fn alloc_float_record<'a, T>(
+        cr: &'a mut crate::OCamlRuntime,
+        values: &[f64],
+    ) -> crate::OCaml<'a, T> {
+        let block = ocaml_sys::caml_alloc_float_array(values.len());
+        for (index, value) in values.iter().enumerate() {
+            ocaml_sys::caml_sys_store_double_field(block, index, *value);
+        }
+        crate::OCaml::new(cr, block)
+    }
+
+    /// Reads the unboxed double at `index` of a `Double_array_tag` block, such
+    /// as a record whose fields are all floats.
+    ///
+    /// # Safety
+    ///
+    /// `val` must be a `Double_array_tag` block with more than `index` fields.
+    pub unsafe fn double_field(val: super::RawOCaml, index: usize) -> f64 {
+        ocaml_sys::caml_sys_double_field(val, index)
+    }
+
     // To bypass ocaml_sys::caml_sys_double_val unsafe declaration
     pub fn float_val(val: super::RawOCaml) -> f64 {
         unsafe { ocaml_sys::caml_sys_double_val(val) }

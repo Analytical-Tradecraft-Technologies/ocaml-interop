@@ -9,7 +9,7 @@ use crate::common::{
     field_processing::{
         create_ocaml_block, create_ocaml_tuple, create_polymorphic_variant_block,
         generate_field_conversion_and_storage, generate_struct_field_conversions, get_ocaml_type,
-        make_field_var, TypeDirection,
+        is_flat_float_record, make_field_var, TypeDirection,
     },
     parsing::{parse_input, EnumKind, TypeRep, TypeRepData, VariantKind},
     polytag_utils::generate_polytag_hash,
@@ -216,10 +216,19 @@ fn codegen_struct_impl(
             }
         });
 
-    let body = quote! {
-        let #record_var: ::ocaml_interop::BoxRoot<()> = #record_allocation;
-        #(#field_processing_quotes)*
-        unsafe { ::ocaml_interop::OCaml::new(cr, #record_var.get_raw()) }
+    let body = if is_flat_float_record(fields) {
+        // OCaml stores a record whose fields are all floats as a flat block of
+        // unboxed doubles in field order.
+        let field_names = fields.iter().map(|field| &field.ident);
+        quote! {
+            unsafe { ::ocaml_interop::internal::alloc_float_record(cr, &[#(self.#field_names),*]) }
+        }
+    } else {
+        quote! {
+            let #record_var: ::ocaml_interop::BoxRoot<()> = #record_allocation;
+            #(#field_processing_quotes)*
+            unsafe { ::ocaml_interop::OCaml::new(cr, #record_var.get_raw()) }
+        }
     };
 
     quote! {

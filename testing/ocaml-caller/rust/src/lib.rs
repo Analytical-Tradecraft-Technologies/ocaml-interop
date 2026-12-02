@@ -33,6 +33,14 @@ enum Movement {
     RotateRight,
 }
 
+/// A record whose fields are all floats, which OCaml stores as a flat block
+/// of unboxed doubles.
+#[derive(ToOCaml, FromOCaml)]
+struct Point {
+    x: f64,
+    y: f64,
+}
+
 /// A polymorphic variant whose case has a single payload, converted by
 /// `#[derive(ToOCaml)]`.
 #[derive(ToOCaml)]
@@ -743,4 +751,30 @@ pub fn rust_labelled_texts(
         .map(|i| Labelled::Text(format!("item {i}")))
         .collect();
     items.to_ocaml(cr)
+}
+
+/// Reads `point` and returns it with both coordinates doubled, so a test can
+/// check both directions of the float record conversion.
+#[ocaml_interop::export]
+pub fn rust_double_point(cr: &mut OCamlRuntime, point: OCaml<Point>) -> OCaml<Point> {
+    let point: Point = point.to_rust();
+    let doubled = Point {
+        x: point.x * 2.0,
+        y: point.y * 2.0,
+    };
+    doubled.to_ocaml(cr)
+}
+
+/// Builds a `Point` from two OCaml floats, converting only from Rust to OCaml.
+#[ocaml_interop::export]
+pub fn rust_make_point(
+    cr: &mut OCamlRuntime,
+    x: OCaml<OCamlFloat>,
+    y: OCaml<OCamlFloat>,
+) -> OCaml<Point> {
+    let point = Point {
+        x: x.to_rust(),
+        y: y.to_rust(),
+    };
+    point.to_ocaml(cr)
 }

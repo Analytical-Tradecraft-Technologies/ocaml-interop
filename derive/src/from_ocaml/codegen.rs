@@ -7,7 +7,8 @@ use syn::{DeriveInput, Ident};
 
 use crate::common::{
     field_processing::{
-        generate_struct_field_extractions, get_ocaml_type, make_field_var, TypeDirection,
+        generate_struct_field_extractions, get_ocaml_type, is_flat_float_record, make_field_var,
+        TypeDirection,
     },
     format_type,
     parsing::{parse_input, EnumKind, TypeRep, TypeRepData, VariantKind},
@@ -173,6 +174,26 @@ fn generate_polymorphic_variant_extraction(
     }
 }
 
+/// Generates the reads of a record whose fields are all floats, which OCaml
+/// stores as a `Double_array_tag` block of unboxed doubles in field order.
+/// Each value is bound to `rust_field_<index>`, as for any other record.
+fn flat_float_field_extractions(fields: &[crate::common::parsing::FieldRep]) -> Vec<TokenStream> {
+    let tag_check = quote! {
+        assert_eq!(
+            v.tag_value(),
+            ::ocaml_interop::internal::tag::DOUBLE_ARRAY,
+            "expected a record whose fields are all floats"
+        );
+    };
+    let reads = fields.iter().enumerate().map(|(idx, field_rep)| {
+        let var_name = Ident::new(&format!("rust_field_{idx}"), field_rep.span);
+        quote! {
+            let #var_name: f64 = ::ocaml_interop::internal::double_field(v.raw(), #idx);
+        }
+    });
+    std::iter::once(tag_check).chain(reads).collect()
+}
+
 /// Generates FromOCaml implementation for a struct
 fn codegen_struct_impl(
     type_rep: &TypeRep,
@@ -182,7 +203,11 @@ fn codegen_struct_impl(
     let (impl_generics, ty_generics, where_clause) = type_rep.generics.split_for_impl();
     let ocaml_type_ident_token_stream = &type_rep.ocaml_target_type_ident_ts;
 
-    let field_processing_quotes = generate_struct_field_extractions(fields, quote! { v });
+    let field_processing_quotes = if is_flat_float_record(fields) {
+        flat_float_field_extractions(fields)
+    } else {
+        generate_struct_field_extractions(fields, quote! { v })
+    };
 
     let struct_constructor = if fields.iter().all(|f| f.ident.is_some()) {
         // Named fields (struct)

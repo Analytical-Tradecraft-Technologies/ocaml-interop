@@ -16,6 +16,8 @@ type movement_polymorphic =
   | `RotateLeft
   | `RotateRight ]
 
+type point = { x : float; y : float }
+
 exception RustPanic of string
 
 let () = Callback.register_exception "rust_panic_exn" (RustPanic "")
@@ -35,6 +37,8 @@ module Rust = struct
   [@@unboxed] [@@noalloc]
 
   external increment_bytes : bytes -> int -> bytes = "rust_increment_bytes"
+  external double_point : point -> point = "rust_double_point"
+  external make_point : float -> float -> point = "rust_make_point"
   external string_of_bytes : bytes -> string = "rust_string_of_bytes"
 
   external increment_ints_list : int list -> int list
@@ -140,6 +144,16 @@ let test_string_of_bytes () =
   Alcotest.(check string)
     "Invalid UTF-8 is replaced" "a\xef\xbf\xbdb"
     (Rust.string_of_bytes (Bytes.of_string "a\xffb"))
+
+(* OCaml stores a record whose fields are all floats as a flat block of
+   unboxed doubles, so converting one must not treat its fields as values. *)
+let test_float_record () =
+  let made = Rust.make_point 0.5 7.0 in
+  Alcotest.(check (pair (float 0.) (float 0.)))
+    "Built from Rust" (0.5, 7.0) (made.x, made.y);
+  let doubled = Rust.double_point { x = 1.5; y = -2.25 } in
+  Alcotest.(check (pair (float 0.) (float 0.)))
+    "Both coordinates doubled" (3.0, -4.5) (doubled.x, doubled.y)
 
 let test_increment_ints_list () =
   let expected = [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10 ] in
@@ -496,6 +510,7 @@ let () =
           test_case "Rust.twice_boxed_float" `Quick test_twice_boxed_float;
           test_case "Rust.twice_unboxed_float" `Quick test_twice_unboxed_float;
           test_case "Rust.increment_bytes" `Quick test_increment_bytes;
+          test_case "Float record" `Quick test_float_record;
           test_case "Rust.string_of_bytes" `Quick test_string_of_bytes;
           test_case "Rust.increment_ints_list" `Quick test_increment_ints_list;
           test_case "Rust.increment_ints_uniform_array" `Quick
