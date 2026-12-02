@@ -191,7 +191,11 @@ extern "C" fn drop_box_dyn(oval: RawOCaml) {
 // skip it
 
 /// Allocate a `DynBox` for a value of type `A`.
-pub fn alloc_box<A: 'static>(cr: &mut OCamlRuntime, data: A) -> OCaml<'_, DynBox<A>> {
+///
+/// `A` must be `Send` because the GC drops the value on whichever thread runs
+/// its finalizer, and `Sync` because OCaml can pass the box to several domains
+/// that borrow it at the same time.
+pub fn alloc_box<A: Send + Sync + 'static>(cr: &mut OCamlRuntime, data: A) -> OCaml<'_, DynBox<A>> {
     let oval;
     // A fatter Box, points to data then to vtable
     type B = Pin<Box<dyn Any>>;

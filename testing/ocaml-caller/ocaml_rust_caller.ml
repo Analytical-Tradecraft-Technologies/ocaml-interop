@@ -78,6 +78,12 @@ module Rust = struct
   external live_heap_bytes : unit -> int = "rust_live_heap_bytes"
   external panic_with_counted_payload : bool -> unit = "rust_panic_with_counted_payload"
   external dropped_panic_payloads : unit -> int = "rust_dropped_panic_payloads"
+  type drop_recorder
+  external box_drop_recorder : unit -> drop_recorder = "rust_box_drop_recorder"
+  external drop_recorder_result : unit -> int = "rust_drop_recorder_result"
+  type borrow_counter
+  external box_borrow_counter : unit -> borrow_counter = "rust_box_borrow_counter"
+  external borrow_until_shared : borrow_counter -> bool = "rust_borrow_until_shared"
   external executor_create : unit -> unit = "rust_executor_create"
   external executor_run : unit -> unit = "rust_executor_run"
   external executor_close : unit -> unit = "rust_executor_close"
@@ -330,6 +336,23 @@ let test_panic_drops_its_payload () =
     "The panic payload is dropped" (before + 1)
     (Rust.dropped_panic_payloads ())
 
+(* A DynBox is dropped by its finalizer on whichever thread runs the GC, not
+   necessarily the thread that boxed the value, so a boxed value must be Send. *)
+let test_dynbox_dropped_on_another_thread () =
+  let boxing = Thread.create (fun () -> ignore (Rust.box_drop_recorder ())) () in
+  Thread.join boxing;
+  Gc.full_major ();
+  Alcotest.(check int) "Dropped on another thread" 2 (Rust.drop_recorder_result ())
+
+(* Domains run in parallel, so two of them can borrow the same boxed value at
+   once, and a boxed value must also be Sync. *)
+let test_dynbox_borrowed_from_two_domains () =
+  let counter = Rust.box_borrow_counter () in
+  let other = Domain.spawn (fun () -> Rust.borrow_until_shared counter) in
+  let here = Rust.borrow_until_shared counter in
+  let there = Domain.join other in
+  Alcotest.(check (pair bool bool)) "Both domains borrowed it at once" (true, true) (here, there)
+
 (* Sleeps on the Rust thread releasing the OCaml runtime lock *)
 let test_blocking_section () =
   let before = Unix.gettimeofday () in
@@ -478,6 +501,10 @@ let () =
             test_panic_frees_its_message;
           test_case "A panic drops its payload" `Quick
             test_panic_drops_its_payload;
+          test_case "A DynBox is dropped on the GC's thread" `Quick
+            test_dynbox_dropped_on_another_thread;
+          test_case "A DynBox is borrowed from two domains at once" `Quick
+            test_dynbox_borrowed_from_two_domains;
         ] );
     ];
   Rust.tests_teardown ()

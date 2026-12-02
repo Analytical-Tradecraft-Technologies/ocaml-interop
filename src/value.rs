@@ -142,13 +142,18 @@ impl<'a, T> OCaml<'a, T> {
     }
 }
 
-impl<'a, T: 'static> OCaml<'a, DynBox<T>> {
+impl<'a, T: Send + Sync + 'static> OCaml<'a, DynBox<T>> {
     /// Build an OCaml value wrapping a Rust value
     ///
     /// The returned value will be opaque to the OCaml side, though you
     /// can provide functions using it and expose them to OCaml.
     ///
     /// It will be dropped if it stops being referenced by the GC.
+    ///
+    /// The value must be `Send` because the GC drops it on whichever thread
+    /// runs its finalizer, and `Sync` because OCaml can pass it to several
+    /// domains that borrow it at the same time. Wrap other values in a
+    /// `Mutex`, for example.
     ///
     /// **Experimental**
     pub fn box_value(cr: &'a mut OCamlRuntime, v: T) -> Self {
