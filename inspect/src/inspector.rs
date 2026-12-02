@@ -117,6 +117,20 @@ impl ValueInspector {
                 description: "function closure".to_string(),
             },
 
+            // Infix closure: a later function of a `let rec .. and ..`,
+            // pointing into the middle of the enclosing closure block. Its
+            // header's word size is its offset into that block, and the
+            // words after it are code pointers and closure info, so none of
+            // them can be read as OCaml values.
+            t if t == ocaml_sys::INFIX => ValueRepr::Custom {
+                tag,
+                size,
+                description: format!(
+                    "function closure (infix, {} words into its enclosing closure)",
+                    size
+                ),
+            },
+
             // Custom blocks (for custom C types, bigarrays, etc.)
             t if t >= NO_SCAN => ValueRepr::Custom {
                 tag,
