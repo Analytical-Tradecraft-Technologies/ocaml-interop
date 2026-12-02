@@ -48,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as it also does after the `OCamlRuntimeStartupGuard` has been dropped, where
   it used to report that the thread already held the runtime lock.
 
+- `Display` for `ocaml_interop_inspect::ValueRepr` no longer panics on long
+  string content that is not ASCII. It cut the shown content at byte 50,
+  which can fall inside a character.
+
 - `OCamlRuntimeStartupGuard` no longer implements `Deref`/`DerefMut` to
   `OCamlRuntime`. `OCamlRuntime::init` releases the runtime lock before
   returning the guard, so using the guard as a runtime handle ran OCaml code
