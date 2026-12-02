@@ -258,7 +258,6 @@ pub mod internal {
     pub use crate::runtime::internal::{recover_runtime_handle, recover_runtime_handle_mut};
     pub use ocaml_boxroot_sys::boxroot_teardown;
     pub use ocaml_sys::caml_hash_variant;
-    use std::ffi::CString;
     use std::sync::atomic::{AtomicPtr, Ordering};
 
     // To bypass ocaml_sys::int_val unsafe declaration
@@ -343,50 +342,85 @@ pub mod internal {
         Some(*slot)
     }
 
+    /// Copies `msg` into a new OCaml string.
+    ///
+    /// OCaml strings may contain NUL bytes, so the message is copied whole.
+    ///
     /// # Safety
-    /// This function is intended to be called from the `#[export]` macro when a Rust panic is caught.
-    /// It attempts to raise a custom OCaml exception (e.g., `RustPanic of string`) with the provided message.
-    /// If the custom exception is not registered on the OCaml side, it falls back to `caml_failwith`.
-    /// This function will likely not return to the Rust caller in the traditional sense,
-    /// as it transfers control to the OCaml runtime's exception handling mechanism.
-    /// The OCaml runtime must be initialized, and the current thread must hold the domain lock.
-    pub unsafe fn raise_rust_panic_exception(msg: &str) {
-        let c_msg = CString::new(msg).unwrap_or_else(|_| {
-            CString::new("Rust panic: Invalid message content (e.g., null bytes)").unwrap()
-        });
-
-        match get_rust_panic_exception_constructor() {
-            Some(rust_panic_exn_constructor) => {
-                // Raise the custom OCaml exception `RustPanic "message"`.
-                ocaml_sys::caml_raise_with_string(
-                    rust_panic_exn_constructor,
-                    c_msg.as_ptr() as *const ocaml_sys::Char,
-                );
-            }
-            None => {
-                // Fallback to caml_failwith if the custom exception is not found.
-                ocaml_sys::caml_failwith(c_msg.as_ptr() as *const ocaml_sys::Char);
-            }
-        }
-
-        // caml_raise_with_string or caml_failwith should not return. If they do, it's an issue.
-        std::process::abort(); // As a last resort if OCaml exception raising returns.
+    /// The current thread must hold the OCaml runtime lock. The result is not
+    /// rooted, so the caller must not let the GC run before using it.
+    unsafe fn alloc_panic_message(msg: &str) -> super::RawOCaml {
+        ocaml_sys::caml_alloc_initialized_string(msg.len(), msg.as_ptr().cast())
     }
 
+    /// Raises `RustPanic msg`, or `Failure msg` if OCaml has not registered
+    /// `RustPanic`, where `msg` is an OCaml string.
+    ///
+    /// The raise leaves this frame without returning or unwinding it, so the
+    /// callers own nothing on the Rust heap by the time they get here.
+    ///
+    /// # Safety
+    /// The current thread must hold the OCaml runtime lock, and `msg` must
+    /// still be valid: nothing may have run the GC since it was allocated.
+    unsafe fn raise_panic_message(msg: super::RawOCaml) -> ! {
+        // The constructor is read after `msg` is allocated, because that
+        // allocation can run the GC, which moves the constructor. Looking it
+        // up does not allocate, and both raise functions root their
+        // arguments before they allocate the exception.
+        match get_rust_panic_exception_constructor() {
+            Some(constructor) => ocaml_sys::caml_raise_with_arg(constructor, msg),
+            None => ocaml_sys::caml_failwith_value(msg),
+        }
+        // Neither function returns.
+        std::process::abort();
+    }
+
+    /// Raises the OCaml exception for a Rust panic with message `msg`.
+    ///
+    /// The exception is `RustPanic msg` when OCaml has registered it as
+    /// `"rust_panic_exn"`:
+    /// ```ocaml
+    /// exception RustPanic of string
+    /// let () = Callback.register_exception "rust_panic_exn" (RustPanic "")
+    /// ```
+    /// Otherwise it is `Failure msg`. This function never returns: control
+    /// passes to the nearest OCaml exception handler.
+    ///
+    /// # Safety
+    /// The OCaml runtime must be initialized and the current thread must hold
+    /// the OCaml runtime lock. The raise skips Rust destructors in the frames
+    /// between here and the OCaml handler, so the caller must not own
+    /// anything that needs dropping.
+    pub unsafe fn raise_rust_panic_exception(msg: &str) {
+        raise_panic_message(alloc_panic_message(msg));
+    }
+
+    /// Takes the payload of a panic caught by `#[export]` and raises it as an
+    /// OCaml exception, as [`raise_rust_panic_exception`] describes.
+    ///
+    /// The payload and every copy of its message are dropped before the
+    /// raise, because the raise leaves this frame without running its
+    /// destructors. Payloads other than `&str` and `String` raise a generic
+    /// message.
+    ///
+    /// # Safety
+    /// The OCaml runtime must be initialized and the current thread must hold
+    /// the OCaml runtime lock.
     pub unsafe fn process_panic_payload_and_raise_ocaml_exception(
         panic_payload: Box<dyn ::std::any::Any + Send>,
     ) {
-        let msg = if let Some(s) = panic_payload.downcast_ref::<&str>() {
-            *s
-        } else if let Some(s) = panic_payload.downcast_ref::<String>() {
-            s.as_str()
-        } else {
-            "Rust panic occurred, but unable to extract panic message."
+        let msg = match panic_payload.downcast::<String>() {
+            Ok(msg) => *msg,
+            Err(panic_payload) => match panic_payload.downcast_ref::<&str>() {
+                Some(msg) => (*msg).to_owned(),
+                None => "Rust panic occurred, but unable to extract panic message.".to_owned(),
+            },
         };
-        raise_rust_panic_exception(msg);
-        unreachable!(
-            "raise_rust_panic_exception should have already transferred control or aborted."
-        );
+        let ocaml_msg = alloc_panic_message(&msg);
+        // Freeing Rust memory does not touch the OCaml heap, so `ocaml_msg`
+        // stays valid until it is raised.
+        drop(msg);
+        raise_panic_message(ocaml_msg);
     }
 }
 

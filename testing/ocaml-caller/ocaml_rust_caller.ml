@@ -75,6 +75,9 @@ module Rust = struct
   external release_with_pending_signal : unit -> unit = "rust_release_with_pending_signal"
   external release_completed : unit -> bool = "rust_release_completed"
   external with_domain_lock_in_export : int -> int = "rust_with_domain_lock_in_export"
+  external live_heap_bytes : unit -> int = "rust_live_heap_bytes"
+  external panic_with_counted_payload : bool -> unit = "rust_panic_with_counted_payload"
+  external dropped_panic_payloads : unit -> int = "rust_dropped_panic_payloads"
   external executor_create : unit -> unit = "rust_executor_create"
   external executor_run : unit -> unit = "rust_executor_run"
   external executor_close : unit -> unit = "rust_executor_close"
@@ -296,6 +299,37 @@ let test_panic_while_releasing_lock () =
         ("Expected no panic (lock released), but got unexpected exception: "
         ^ Printexc.to_string exn)
 
+(* A caught panic is raised as an OCaml exception, which leaves the Rust frame
+   without returning. Whatever that frame still owns must be freed before the
+   raise, or every panic leaks it. *)
+let test_panic_frees_its_message () =
+  let message = String.make 4096 'x' in
+  let panic () =
+    try Rust.rust_should_panic_with_message message true
+    with RustPanic _ -> ()
+  in
+  (* The first panic sets up state that lives for the whole program. *)
+  panic ();
+  let before = Rust.live_heap_bytes () in
+  let panics = 100 in
+  for _ = 1 to panics do
+    panic ()
+  done;
+  let growth = Rust.live_heap_bytes () - before in
+  (* Each leaked copy of the message is 4 KiB, so leaking even one copy per
+     panic grows Rust's heap by 400 KiB. *)
+  if growth >= panics * String.length message / 2 then
+    Alcotest.failf "%d panics left %d bytes allocated in Rust" panics growth
+
+let test_panic_drops_its_payload () =
+  let before = Rust.dropped_panic_payloads () in
+  Alcotest.check_raises "A panic with any payload raises RustPanic"
+    (RustPanic "Rust panic occurred, but unable to extract panic message.")
+    (fun () -> Rust.panic_with_counted_payload true);
+  Alcotest.(check int)
+    "The panic payload is dropped" (before + 1)
+    (Rust.dropped_panic_payloads ())
+
 (* Sleeps on the Rust thread releasing the OCaml runtime lock *)
 let test_blocking_section () =
   let before = Unix.gettimeofday () in
@@ -440,6 +474,10 @@ let () =
           test_case "Rust.panic_while_releasing_lock" `Quick test_panic_while_releasing_lock;
           test_case "RustPanic exception survives a GC" `Quick
             test_panic_exception_survives_gc;
+          test_case "A panic frees its message" `Quick
+            test_panic_frees_its_message;
+          test_case "A panic drops its payload" `Quick
+            test_panic_drops_its_payload;
         ] );
     ];
   Rust.tests_teardown ()
