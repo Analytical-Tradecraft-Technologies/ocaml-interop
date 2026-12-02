@@ -15,15 +15,26 @@ pub enum DuneInvocation {
     OpamExec,
 }
 
+/// Returns the directory dune uses as its root when run in `base_dir`, or
+/// `None` if neither `base_dir` nor any ancestor holds a `dune-workspace` or
+/// `dune-project` file.
+///
+/// Dune picks the outermost directory holding a `dune-workspace` file, which
+/// takes precedence over `dune-project` files. Without one, it picks the
+/// outermost directory holding a `dune-project` file. The builder runs dune
+/// from that root and reads the objects back from its `_build`, so it must
+/// make the same choice.
 fn find_dune_project_location<P: AsRef<Path>>(base_dir: P) -> Option<String> {
-    let mut path = base_dir.as_ref().to_path_buf();
-    while let Some(parent) = path.parent() {
-        if parent.join("dune-project").exists() {
-            return Some(parent.to_string_lossy().into_owned());
-        }
-        path = parent.to_path_buf();
-    }
-    None
+    let outermost_holding = |file_name: &str| {
+        base_dir
+            .as_ref()
+            .ancestors()
+            .filter(|dir| dir.join(file_name).exists())
+            .last()
+    };
+    outermost_holding("dune-workspace")
+        .or_else(|| outermost_holding("dune-project"))
+        .map(|dir| dir.to_string_lossy().into_owned())
 }
 
 fn dir_relative_to_dune_project<P: AsRef<Path>, Q: AsRef<Path>>(
@@ -117,7 +128,15 @@ impl DuneBuilder {
         }
     }
 
-    /// Builds the specified dune target and returns a list of resulting object files.
+    /// Builds the specified dune target and returns the object file dune produced for it.
+    ///
+    /// `target` is a file path relative to the OCaml source directory, such as
+    /// `<name>.exe.o` for an executable built with `(modes object)`: one object
+    /// holding the OCaml runtime, the program's modules and its foreign stubs.
+    /// The returned vector holds exactly that file's path; other object files
+    /// in the same build directory are never included.
+    ///
+    /// Panics if dune fails, or if the target does not name a file, such as an alias.
     pub fn build<T: AsRef<Path>>(&self, target: T) -> Vec<PathBuf> {
         let target_ref = target.as_ref();
         // target_path_buf is relative to ocaml_build_dir, which is relative to dune_project_dir.
@@ -164,39 +183,18 @@ impl DuneBuilder {
             );
         }
 
-        // Find all .o files in the build output directory for the ocaml dir.
-        // self.dune_build_dir is already profile-aware.
-        let build_output_dir = self.dune_build_dir.join(&self.ocaml_build_dir);
-        let mut objects = Vec::new();
-        match std::fs::read_dir(&build_output_dir) {
-            Ok(entries) => {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path.is_file() {
-                        if let Some(ext) = path.extension() {
-                            if ext == "o" {
-                                objects.push(path);
-                            }
-                        }
-                    }
-                }
-            }
-            Err(e) => {
-                panic!(
-                    "Failed to read dune build output directory '{}': {}",
-                    build_output_dir.display(),
-                    e
-                );
-            }
-        }
-
-        if objects.is_empty() {
-            eprintln!(
-                "Warning: No .o files found in {}. Ensure the dune target '{}' produces .o files in this directory.",
-                build_output_dir.display(),
-                target_ref.display()
+        // Return only the file dune built for the target. The directory's other
+        // `.o` files belong to other targets, or are foreign stubs that a
+        // `(modes object)` executable already links into its `<name>.exe.o`;
+        // linking them as well defines symbols twice.
+        let object = self.dune_build_dir.join(&target_path_for_dune);
+        if !object.is_file() {
+            panic!(
+                "Dune target '{}' did not produce a file at '{}'. The target must name an object file, such as '<name>.exe.o'.",
+                target_path_str,
+                object.display()
             );
         }
-        objects
+        vec![object]
     }
 }

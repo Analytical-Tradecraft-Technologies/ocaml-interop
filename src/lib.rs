@@ -255,7 +255,9 @@ pub mod internal {
     pub use crate::memory::{alloc_tuple, caml_alloc, store_field};
     pub use crate::mlvalues::tag;
     pub use crate::mlvalues::UNIT;
-    pub use crate::runtime::internal::{recover_runtime_handle, recover_runtime_handle_mut};
+    pub use crate::runtime::internal::{
+        recover_runtime_handle, recover_runtime_handle_mut, ExportRuntime,
+    };
     pub use ocaml_boxroot_sys::boxroot_teardown;
     pub use ocaml_sys::caml_hash_variant;
     use std::sync::atomic::{AtomicPtr, Ordering};
@@ -263,6 +265,12 @@ pub mod internal {
     // To bypass ocaml_sys::int_val unsafe declaration
     pub fn int_val(val: super::RawOCaml) -> isize {
         unsafe { ocaml_sys::int_val(val) }
+    }
+
+    /// Converts an OCaml `bool` to Rust. A bytecode stub receives every
+    /// argument as an OCaml value, so a `bool` argument arrives tagged.
+    pub fn bool_val(val: super::RawOCaml) -> bool {
+        int_val(val) != 0
     }
 
     /// Allocates a record whose fields are all floats, holding `values` in

@@ -2,10 +2,23 @@
 // SPDX-License-Identifier: MIT
 
 use proc_macro2::TokenStream;
-use quote::{format_ident, quote, quote_spanned};
+use quote::{format_ident, quote, quote_spanned, ToTokens};
 use syn::{spanned::Spanned, Error, Pat};
 
 use crate::export::{core::ExportedFnData, core::InteropTypeDetail};
+
+/// The name an argument pattern binds, such as `x` for `mut x`.
+///
+/// An OCaml argument arrives as a raw value under this name and is then
+/// converted into a binding with the user's full pattern, so `mut` or `ref`
+/// apply only to that binding; they are not valid in the raw parameter's use
+/// as an expression.
+fn bound_name(pat: &Pat) -> proc_macro2::TokenStream {
+    match pat {
+        Pat::Ident(pat_ident) => pat_ident.ident.to_token_stream(),
+        other => other.to_token_stream(),
+    }
+}
 
 /// Generate function parameter signature and initialization code for arguments
 fn process_function_arguments(
@@ -25,25 +38,24 @@ fn process_function_arguments(
                 extern_c_fn_params_sig_parts.push(sig_part);
                 // No special initialization for primitives
             }
-            InteropTypeDetail::OCaml { inner_type, .. } => {
-                let sig_part = quote_spanned! {original_rust_ty.span()=> #original_pat: ::ocaml_interop::RawOCaml };
+            InteropTypeDetail::OCaml { inner_type, .. }
+            | InteropTypeDetail::BoxRoot { inner_type, .. } => {
+                let raw_name = bound_name(original_pat);
+                let sig_part = quote_spanned! {original_rust_ty.span()=> #raw_name: ::ocaml_interop::RawOCaml };
                 extern_c_fn_params_sig_parts.push(sig_part);
 
                 let runtime_arg_pat = &data.runtime_arg_pat;
-                let init_part = quote_spanned! {original_rust_ty.span()=>
-                    let #original_pat : #original_rust_ty = unsafe { ::ocaml_interop::OCaml::<#inner_type>::new(#runtime_arg_pat, #original_pat) };
+                let unrooted = quote_spanned! {original_rust_ty.span()=>
+                    ::ocaml_interop::OCaml::<#inner_type>::new(#runtime_arg_pat, #raw_name)
                 };
-                initializations.push(init_part);
-            }
-            InteropTypeDetail::BoxRoot { inner_type, .. } => {
-                let sig_part = quote_spanned! {original_rust_ty.span()=> #original_pat: ::ocaml_interop::RawOCaml };
-                extern_c_fn_params_sig_parts.push(sig_part);
-
-                let runtime_arg_pat = &data.runtime_arg_pat;
+                // A `BoxRoot` argument is rooted as soon as it arrives.
+                let value = if matches!(arg.type_detail, InteropTypeDetail::BoxRoot { .. }) {
+                    quote! { ::ocaml_interop::BoxRoot::new(unsafe { #unrooted }) }
+                } else {
+                    quote! { unsafe { #unrooted } }
+                };
                 let init_part = quote_spanned! {original_rust_ty.span()=>
-                    let #original_pat : #original_rust_ty = ::ocaml_interop::BoxRoot::new(unsafe {
-                        ::ocaml_interop::OCaml::<#inner_type>::new(#runtime_arg_pat, #original_pat)
-                    });
+                    let #original_pat : #original_rust_ty = #value;
                 };
                 initializations.push(init_part);
             }
@@ -257,10 +269,19 @@ pub(crate) fn expand_function_from_data(data: &ExportedFnData) -> Result<TokenSt
     // Step 1: Generate runtime handle recovery code
     let runtime_arg_pat = &data.runtime_arg_pat;
     let runtime_arg_ty = &data.runtime_arg_ty;
+    // The handle is borrowed from a local that lives until the end of the
+    // generated body, so neither it nor the unrooted arguments borrowed from
+    // it can be stored past the call.
     let runtime_handle_recovery = if data.noalloc {
-        quote! { let #runtime_arg_pat : #runtime_arg_ty = unsafe { ::ocaml_interop::internal::recover_runtime_handle() }; }
+        quote! {
+            let __ocaml_interop_runtime = unsafe { ::ocaml_interop::internal::ExportRuntime::recover() };
+            let #runtime_arg_pat : #runtime_arg_ty = &__ocaml_interop_runtime;
+        }
     } else {
-        quote! { let #runtime_arg_pat : #runtime_arg_ty = unsafe { ::ocaml_interop::internal::recover_runtime_handle_mut() }; }
+        quote! {
+            let mut __ocaml_interop_runtime = unsafe { ::ocaml_interop::internal::ExportRuntime::recover() };
+            let #runtime_arg_pat : #runtime_arg_ty = &mut __ocaml_interop_runtime;
+        }
     };
 
     // Step 2: Process function arguments

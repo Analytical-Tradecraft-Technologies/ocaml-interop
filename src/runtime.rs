@@ -378,6 +378,57 @@ extern "C" fn ocaml_interop_teardown(_unit: crate::RawOCaml) -> crate::RawOCaml 
 #[doc(hidden)]
 pub mod internal {
     use super::{OCamlRuntime, TLS_RUNTIME};
+    use core::{
+        marker::PhantomData,
+        ops::{Deref, DerefMut},
+    };
+
+    /// The runtime handle of a function exported with `#[ocaml_interop::export]`.
+    ///
+    /// The generated code creates one as a local temporary and borrows the
+    /// function's `&mut OCamlRuntime` (or `&OCamlRuntime`) from it. That ties
+    /// the handle, and every unrooted `OCaml` argument borrowed from it, to the
+    /// call: neither can be stored past it, where a later GC could have moved
+    /// the value. [`recover_runtime_handle_mut`] would hand out a `'static`
+    /// reference instead.
+    ///
+    /// It is `!Send` because the runtime handle belongs to the calling thread.
+    pub struct ExportRuntime {
+        _not_send_sync: PhantomData<*const ()>,
+    }
+
+    impl ExportRuntime {
+        /// Returns the handle of the calling thread's OCaml runtime.
+        ///
+        /// # Safety
+        ///
+        /// The calling thread must hold the OCaml runtime lock for as long as
+        /// the handle is used, as OCaml does while it runs an exported function.
+        #[inline(always)]
+        pub unsafe fn recover() -> Self {
+            ExportRuntime {
+                _not_send_sync: PhantomData,
+            }
+        }
+    }
+
+    impl Deref for ExportRuntime {
+        type Target = OCamlRuntime;
+
+        fn deref(&self) -> &OCamlRuntime {
+            // SAFETY: `recover`'s caller guarantees that this thread holds the
+            // runtime lock while the handle exists.
+            unsafe { recover_runtime_handle() }
+        }
+    }
+
+    impl DerefMut for ExportRuntime {
+        fn deref_mut(&mut self) -> &mut OCamlRuntime {
+            // SAFETY: as in `deref`. The `&mut self` borrow keeps this the only
+            // mutable reference handed out through this handle.
+            unsafe { recover_runtime_handle_mut() }
+        }
+    }
 
     #[inline(always)]
     pub unsafe fn recover_runtime_handle_mut() -> &'static mut OCamlRuntime {
