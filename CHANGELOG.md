@@ -56,6 +56,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OCamlRuntime::with_domain_lock` to reach OCaml. This is a breaking change
   for code that dereferenced the guard.
 
+- The derive macros now read every `#[ocaml(...)]` attribute on an item,
+  variant or field. Only the first was read, so settings in later ones, such
+  as `#[ocaml(polymorphic_variant)]`, were silently ignored, and unknown
+  settings in them went unreported.
+
 - Dropping the `OCamlRuntimeStartupGuard` no longer crashes once a garbage
   collection has scanned Boxroot roots on the thread that drops it. Boxroot was
   torn down before the OCaml runtime, and shutting the runtime down then ran
