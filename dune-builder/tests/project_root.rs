@@ -36,3 +36,19 @@ fn nested_dune_project_builds_under_the_outermost_root() {
 
     assert_eq!(objects, vec![project.build_output("inner/main.exe.o")]);
 }
+
+/// A `dune-workspace` file takes precedence over `dune-project` files: dune
+/// roots the build at the outermost directory holding one, even when an outer
+/// `dune-project` encloses it, and the builder must pick the same root.
+#[test]
+fn workspace_file_takes_precedence_over_outer_project() {
+    let project = TempProject::new("workspace-root");
+    project.write("inner/dune-project", "(lang dune 3.0)\n");
+    project.write("inner/dune-workspace", "(lang dune 3.0)\n");
+    project.write_program("inner/src", MAIN_OBJECT, &["main"]);
+
+    let objects = DuneBuilder::new(project.root().join("inner/src")).build("main.exe.o");
+
+    let inner_build = project.root().join("inner/_build/default");
+    assert_eq!(objects, vec![inner_build.join("src/main.exe.o")]);
+}

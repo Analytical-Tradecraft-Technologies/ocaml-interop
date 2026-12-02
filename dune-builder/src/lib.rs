@@ -15,19 +15,25 @@ pub enum DuneInvocation {
     OpamExec,
 }
 
-/// Returns the outermost directory holding a `dune-project` file among
-/// `base_dir` itself and its ancestors, or `None` if there is none.
+/// Returns the directory dune uses as its root when run in `base_dir`, or
+/// `None` if neither `base_dir` nor any ancestor holds a `dune-workspace` or
+/// `dune-project` file.
 ///
-/// The outermost one, not the nearest, because dune roots a build at the
-/// outermost `dune-project` above the directory it runs in, and the objects
-/// are read back from that root's `_build`. A `dune-workspace` file, which
-/// takes precedence in dune's choice of root, is not considered.
+/// Dune picks the outermost directory holding a `dune-workspace` file, which
+/// takes precedence over `dune-project` files. Without one, it picks the
+/// outermost directory holding a `dune-project` file. The builder runs dune
+/// from that root and reads the objects back from its `_build`, so it must
+/// make the same choice.
 fn find_dune_project_location<P: AsRef<Path>>(base_dir: P) -> Option<String> {
-    base_dir
-        .as_ref()
-        .ancestors()
-        .filter(|dir| dir.join("dune-project").exists())
-        .last()
+    let outermost_holding = |file_name: &str| {
+        base_dir
+            .as_ref()
+            .ancestors()
+            .filter(|dir| dir.join(file_name).exists())
+            .last()
+    };
+    outermost_holding("dune-workspace")
+        .or_else(|| outermost_holding("dune-project"))
         .map(|dir| dir.to_string_lossy().into_owned())
 }
 
