@@ -177,8 +177,13 @@ impl Drop for OCamlRuntimeStartupGuard {
         RUNTIME_SHUT_DOWN.store(true, Ordering::Release);
         unsafe {
             ocaml_sys::caml_leave_blocking_section();
-            boxroot_teardown();
+            // Boxroot is torn down last because shutting the runtime down
+            // terminates the main domain, which runs Boxroot's
+            // domain-termination hook. That hook reads the domain's Boxroot
+            // state through a thread-local cache, which would point at freed
+            // memory if Boxroot had already been torn down.
             ocaml_sys::caml_shutdown();
+            boxroot_teardown();
         }
     }
 }

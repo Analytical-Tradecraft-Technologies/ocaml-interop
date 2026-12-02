@@ -43,6 +43,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OCamlRuntime::with_domain_lock` to reach OCaml. This is a breaking change
   for code that dereferenced the guard.
 
+- Dropping the `OCamlRuntimeStartupGuard` no longer crashes once a garbage
+  collection has scanned Boxroot roots on the thread that drops it. Boxroot was
+  torn down before the OCaml runtime, and shutting the runtime down then ran
+  Boxroot's domain-termination hook on the freed per-domain state (SIGSEGV).
+  Boxroot is now torn down after the runtime has shut down.
+
 - Releasing the OCaml runtime lock from Rust no longer runs pending OCaml
   signal handlers. This covers `OCamlRuntime::releasing_runtime`, the end of
   `OCamlRuntime::with_domain_lock`, and `OCamlRuntime::init`. An exception
