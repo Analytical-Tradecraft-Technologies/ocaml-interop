@@ -54,6 +54,10 @@ enum PolymorphicMovement {
         #[ocaml(as_ = "OCamlInt")]
         height: i64,
     },
+    Move(
+        #[ocaml(as_ = "OCamlInt")] i64,
+        #[ocaml(as_ = "OCamlInt")] i64,
+    ),
     RotateLeft,
     RotateRight,
 }
@@ -252,6 +256,7 @@ pub fn rust_string_of_polymorphic_movement(
         PolymorphicMovement::Expand { width, height } => {
             format!("`Expand({}, {})", width, height)
         }
+        PolymorphicMovement::Move(x, y) => format!("`Move({}, {})", x, y),
         PolymorphicMovement::RotateLeft => "`RotateLeft".to_owned(),
         PolymorphicMovement::RotateRight => "`RotateRight".to_owned(),
     };

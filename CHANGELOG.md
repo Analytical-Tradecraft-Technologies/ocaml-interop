@@ -96,6 +96,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   garbage collection run by that allocation could move the payload, leaving
   the variant pointing at freed memory.
 
+- `#[derive(FromOCaml)]` on a polymorphic variant now reads a tuple case with
+  several payload values, such as `` `Move of int * int ``, from the tuple
+  OCaml stores in the variant's payload field. It read them as consecutive
+  fields of the variant block instead, returning garbage or panicking.
+
 ### Removed
 
 - All struct/enum mapping declarative macros. Use the derive macros instead.
