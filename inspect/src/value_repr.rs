@@ -28,9 +28,11 @@ pub enum ValueRepr {
     },
     /// A string value (special case of block with string tag)
     String {
-        /// The actual string content
+        /// The actual string content, with any bytes that are not UTF-8
+        /// replaced by U+FFFD
         content: String,
-        /// The byte length of the string
+        /// The byte length of the OCaml string, which differs from
+        /// `content.len()` when bytes were replaced
         byte_length: usize,
     },
     /// A custom block (used for boxed values, bigarrays, etc.)

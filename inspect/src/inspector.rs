@@ -5,8 +5,8 @@
 
 use crate::value_repr::ValueRepr;
 use ocaml_sys::{
-    field as field_val, is_block, is_long, tag_val, wosize_val, Value as RawOCaml, CLOSURE,
-    DOUBLE_ARRAY, NO_SCAN, STRING, TAG_CONS, TAG_SOME,
+    field as field_val, is_block, is_long, string_val, tag_val, wosize_val, Value as RawOCaml,
+    CLOSURE, DOUBLE_ARRAY, NO_SCAN, STRING, TAG_CONS, TAG_SOME,
 };
 use std::fmt;
 
@@ -130,19 +130,31 @@ impl ValueInspector {
     }
 
     /// Inspect a string value.
+    ///
+    /// The length is computed from the block itself, as `caml_string_length`
+    /// does, so no OCaml runtime function is called: the last byte of the
+    /// block holds the number of padding bytes that precede it, and the
+    /// string is everything before the padding. Bytes that are not UTF-8 are
+    /// replaced in the reported content.
     unsafe fn inspect_string(raw: RawOCaml) -> ValueRepr {
-        // For string blocks, the length is stored in the header
-        // We'll get the word size and estimate the string length
-        let size = wosize_val(raw);
-        let estimated_byte_length = size * std::mem::size_of::<usize>();
-
-        // For safety, we'll just indicate it's a string without trying to read the content
-        // This avoids calling OCaml runtime functions that might not be available
-        let content = format!("<string block, ~{} bytes>", estimated_byte_length);
+        let block_bytes = wosize_val(raw) * std::mem::size_of::<RawOCaml>();
+        let Some(last) = block_bytes.checked_sub(1) else {
+            return ValueRepr::Error {
+                message: "Invalid OCaml string: block has no words".to_string(),
+            };
+        };
+        // The caller guarantees `raw` is a valid block, so all of its words
+        // are readable.
+        let bytes = std::slice::from_raw_parts(string_val(raw), block_bytes);
+        let Some(byte_length) = last.checked_sub(usize::from(bytes[last])) else {
+            return ValueRepr::Error {
+                message: "Invalid OCaml string: padding exceeds block size".to_string(),
+            };
+        };
 
         ValueRepr::String {
-            content,
-            byte_length: estimated_byte_length,
+            content: String::from_utf8_lossy(&bytes[..byte_length]).into_owned(),
+            byte_length,
         }
     }
 
@@ -233,8 +245,12 @@ impl ValueInspector {
                 content,
                 byte_length,
             } => {
+                // Content is the string's real text, so the cut backs off to
+                // a character boundary: splitting a multi-byte UTF-8
+                // character would panic.
                 if content.len() > 20 {
-                    format!("\"{}...\" ({} bytes)", &content[..20], byte_length)
+                    let end = content.floor_char_boundary(20);
+                    format!("\"{}...\" ({} bytes)", &content[..end], byte_length)
                 } else {
                     format!("\"{}\"", content)
                 }
