@@ -161,6 +161,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   OCaml stores in the variant's payload field. It read them as consecutive
   fields of the variant block instead, returning garbage or panicking.
 
+- `#[derive(FromOCaml)]` on a polymorphic variant whose cases are named
+  `None`, `Some`, `Ok` or `Err` now compiles. The generated code bound each
+  case's tag hash to a variable named after the case, which may not shadow
+  the prelude's variants.
+
 ### Removed
 
 - All struct/enum mapping declarative macros. Use the derive macros instead.
