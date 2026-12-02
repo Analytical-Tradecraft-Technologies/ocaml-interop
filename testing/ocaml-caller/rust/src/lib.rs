@@ -778,6 +778,19 @@ pub fn rust_labelled_texts(
     items.to_ocaml(cr)
 }
 
+/// Re-roots `kept` to `replacement` and returns it. `kept` is declared `mut`
+/// because `BoxRoot::keep` needs it, and `replacement` spells out its
+/// lifetime: `#[export]` must accept both forms of argument.
+#[ocaml_interop::export]
+pub fn rust_replace_rooted(
+    cr: &mut OCamlRuntime,
+    mut kept: BoxRoot<String>,
+    replacement: OCaml<'_, String>,
+) -> OCaml<String> {
+    kept.keep(replacement);
+    kept.get(cr)
+}
+
 /// Reads `point` and returns it with both coordinates doubled, so a test can
 /// check both directions of the float record conversion.
 #[ocaml_interop::export]

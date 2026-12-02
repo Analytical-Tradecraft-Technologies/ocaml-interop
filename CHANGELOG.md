@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `#[ocaml_interop::export]` accepts arguments declared `mut`, such as
+  `mut kept: BoxRoot<T>`, and OCaml arguments that spell out their lifetime,
+  such as `OCaml<'_, T>`. The first generated code that did not compile, and
+  the second was rejected as having no type argument.
+
 - `char` is no longer a bigarray element type. OCaml's `char` bigarrays have
   1-byte elements and a Rust `char` is 4 bytes, so converting a `&[char]` into
   an `Array1<char>` copied four times as many bytes as OCaml had allocated,
