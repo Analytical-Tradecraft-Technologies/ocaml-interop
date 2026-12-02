@@ -15,15 +15,20 @@ pub enum DuneInvocation {
     OpamExec,
 }
 
+/// Returns the outermost directory holding a `dune-project` file among
+/// `base_dir` itself and its ancestors, or `None` if there is none.
+///
+/// The outermost one, not the nearest, because dune roots a build at the
+/// outermost `dune-project` above the directory it runs in, and the objects
+/// are read back from that root's `_build`. A `dune-workspace` file, which
+/// takes precedence in dune's choice of root, is not considered.
 fn find_dune_project_location<P: AsRef<Path>>(base_dir: P) -> Option<String> {
-    let mut path = base_dir.as_ref().to_path_buf();
-    while let Some(parent) = path.parent() {
-        if parent.join("dune-project").exists() {
-            return Some(parent.to_string_lossy().into_owned());
-        }
-        path = parent.to_path_buf();
-    }
-    None
+    base_dir
+        .as_ref()
+        .ancestors()
+        .filter(|dir| dir.join("dune-project").exists())
+        .last()
+        .map(|dir| dir.to_string_lossy().into_owned())
 }
 
 fn dir_relative_to_dune_project<P: AsRef<Path>, Q: AsRef<Path>>(
