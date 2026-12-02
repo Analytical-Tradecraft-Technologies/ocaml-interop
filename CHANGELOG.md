@@ -91,6 +91,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slot of a root that is still alive, so such a root now releases nothing when
   it is dropped.
 
+- `DuneBuilder::build` returns only the object file dune built for the
+  requested target. It returned every `.o` file in the target's directory,
+  including other executables' objects and foreign stubs already linked into
+  the target, which defined symbols twice. A target that does not name a
+  file, such as an alias, now panics with a message saying so.
+
 - Releasing the OCaml runtime lock from Rust no longer runs pending OCaml
   signal handlers. This covers `OCamlRuntime::releasing_runtime`, the end of
   `OCamlRuntime::with_domain_lock`, and `OCamlRuntime::init`. An exception
