@@ -18,6 +18,31 @@ pub enum TypeDirection {
     FromOCaml,
 }
 
+/// Whether OCaml stores a record with these fields as a flat block of unboxed
+/// doubles (`Double_array_tag`) rather than one field per value.
+///
+/// OCaml does so for a record whose fields are all `float`. The derive can
+/// only see the Rust side, so it recognises named fields that are all `f64`,
+/// mapped either by default or with `as_ = "OCamlFloat"`. A tuple struct maps
+/// to an OCaml tuple, which is never flat.
+pub fn is_flat_float_record(fields: &[FieldRep]) -> bool {
+    let is_float_field = |field: &FieldRep| {
+        let is_f64 = matches!(&field.ty, syn::Type::Path(ty) if ty.qself.is_none() && ty.path.is_ident("f64"));
+        let maps_to_float = match &field.ocaml_as_type_override_ts {
+            None => true,
+            Some(as_ts) => {
+                as_ts
+                    .to_string()
+                    .replace(' ', "")
+                    .trim_start_matches("::ocaml_interop::")
+                    == "OCamlFloat"
+            }
+        };
+        field.ident.is_some() && is_f64 && maps_to_float
+    };
+    !fields.is_empty() && fields.iter().all(is_float_field)
+}
+
 pub fn get_ocaml_type(field_rep: &FieldRep, _direction: TypeDirection) -> TokenStream {
     match &field_rep.ocaml_as_type_override_ts {
         Some(as_ts) => quote! { #as_ts },

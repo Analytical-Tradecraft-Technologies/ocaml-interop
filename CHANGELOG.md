@@ -28,9 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `DuneBuilder::with_profile` no longer reads objects from
-  `_build/<profile>`. Dune writes to `_build/default` whatever the profile, so
-  a non-default profile made the builder panic or read stale objects.
+- `#[ocaml_interop::export]` accepts arguments declared `mut`, such as
+  `mut kept: BoxRoot<T>`, and OCaml arguments that spell out their lifetime,
+  such as `OCaml<'_, T>`. The first generated code that did not compile, and
+  the second was rejected as having no type argument.
 
 - `char` is no longer a bigarray element type. OCaml's `char` bigarrays have
   1-byte elements and a Rust `char` is 4 bytes, so converting a `&[char]` into
@@ -39,11 +40,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now also has a compile-time check that its size matches OCaml's. This is a
   breaking change for code that used `Array1<char>`; use `Array1<u8>` instead.
 
+- `ocaml-interop-inspect` reports an infix closure (any function after the
+  first in a `let rec ... and ...`) without reading its fields. It treated
+  one as an ordinary block and followed its code pointers as values, which
+  crashed.
+
 - `OCaml::box_value` (and `alloc_box`) now require the boxed value to be
   `Send + Sync`. The GC drops a `DynBox` on whichever thread runs its
   finalizer, and several domains can borrow the same box at once, so boxing an
   `Rc` or a `Cell` allowed data races from safe code. This is a breaking change
   for code that boxed such values; wrap them in `Arc` and `Mutex` instead.
+
+- `ocaml-interop-inspect` expands each shared block once per inspection and
+  reports later references to it as back-references. A value whose blocks
+  are shared many times was expanded once per path, which grows
+  exponentially, and a cycle was expanded down to the depth limit.
 
 - `OCamlRuntime::with_domain_lock` called before `OCamlRuntime::init` no
   longer crashes. The thread's failed registration with OCaml was mistaken for
@@ -51,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (SIGSEGV). It now panics with a message saying to start the runtime first,
   as it also does after the `OCamlRuntimeStartupGuard` has been dropped, where
   it used to report that the thread already held the runtime lock.
+
+- `Display` for `ocaml_interop_inspect::ValueRepr` no longer panics on long
+  string content that is not ASCII. It cut the shown content at byte 50,
+  which can fall inside a character.
 
 - `OCamlRuntimeStartupGuard` no longer implements `Deref`/`DerefMut` to
   `OCamlRuntime`. `OCamlRuntime::init` releases the runtime lock before
@@ -60,16 +75,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OCamlRuntime::with_domain_lock` to reach OCaml. This is a breaking change
   for code that dereferenced the guard.
 
+- The derive macros now read every `#[ocaml(...)]` attribute on an item,
+  variant or field. Only the first was read, so settings in later ones, such
+  as `#[ocaml(polymorphic_variant)]`, were silently ignored, and unknown
+  settings in them went unreported.
+
 - Dropping the `OCamlRuntimeStartupGuard` no longer crashes once a garbage
   collection has scanned Boxroot roots on the thread that drops it. Boxroot was
   torn down before the OCaml runtime, and shutting the runtime down then ran
   Boxroot's domain-termination hook on the freed per-domain state (SIGSEGV).
   Boxroot is now torn down after the runtime has shut down.
 
+- `DuneBuilder::new` now finds the dune root the way dune does: the outermost
+  directory holding a `dune-workspace` file, or failing that the outermost
+  holding a `dune-project` file, checking the OCaml source directory itself
+  and not only its parents.
+
 - Dropping a `BoxRoot` after the OCaml runtime has shut down no longer writes
   into freed memory. Shutting down frees every Boxroot pool, including the
   slot of a root that is still alive, so such a root now releases nothing when
   it is dropped.
+
+- `DuneBuilder::build` returns only the object file dune built for the
+  requested target. It returned every `.o` file in the target's directory,
+  including other executables' objects and foreign stubs already linked into
+  the target, which defined symbols twice. A target that does not name a
+  file, such as an alias, now panics with a message saying so.
 
 - Releasing the OCaml runtime lock from Rust no longer runs pending OCaml
   signal handlers. This covers `OCamlRuntime::releasing_runtime`, the end of
@@ -78,10 +109,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   destructors. The handlers stay pending and run once control is back in
   OCaml.
 
+- Calling an OCaml function by name (`ocaml!`, `OCamlClosure::named`) now
+  works for every function of a `let rec ... and ...`, not only the first:
+  the others are infix pointers into a shared closure block, which were
+  reported as not registered. Looking up a name registered to a value that is
+  not a block, such as an integer, now fails cleanly instead of reading a
+  header that does not exist.
+
 - `OCamlRuntime::with_domain_lock` no longer deadlocks when the calling thread
   already holds the runtime lock, as inside an exported function, an
   `OCamlExecutor` job, or another `with_domain_lock`. It now panics with a
   message saying to use the `OCamlRuntime` handle already in scope.
+
+- A function exported with `#[ocaml_interop::export]` can no longer keep its
+  `OCamlRuntime` handle or its unrooted `OCaml` arguments past the call. The
+  generated code gave the handle a `'static` lifetime, so safe code could store
+  an argument and read it after a garbage collection had moved or freed it.
+  The handle is now borrowed from a value local to the call. This is a
+  breaking change for code that stored either; root values with `BoxRoot` to
+  keep them.
 
 - A panic caught by `#[export]` no longer leaks. Raising the OCaml exception
   leaves the Rust frame without dropping what it owns, so every panic leaked
@@ -90,15 +136,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the exception is raised. The message is also passed to OCaml whole:
   a message containing a NUL byte used to be replaced with a generic one.
 
+- A function exported with `#[ocaml_interop::export(bytecode = ...)]` that
+  takes a `bool` argument now compiles. Its bytecode stub called
+  `internal::bool_val`, which did not exist.
+
 - Converting `OCamlBytes` into a Rust `String` no longer builds a `String`
   that is not valid UTF-8, which is undefined behaviour. Invalid sequences are
   now replaced with U+FFFD, as when converting an OCaml `string`. Convert into
   `Vec<u8>` to keep the exact bytes.
 
+- `#[derive(ToOCaml)]` and `#[derive(FromOCaml)]` on a struct whose named
+  fields are all `f64` now use OCaml's layout for a record whose fields are
+  all floats: a flat block of unboxed doubles. They used a block of boxed
+  floats, so OCaml read pointers as numbers, and converting such a record
+  from OCaml panicked.
+
 - `#[derive(ToOCaml)]` on a polymorphic variant whose case has a single
   payload now roots the payload while it allocates the variant's block. A
   garbage collection run by that allocation could move the payload, leaving
   the variant pointing at freed memory.
+
+- `#[derive(FromOCaml)]` on a polymorphic variant now reads a tuple case with
+  several payload values, such as `` `Move of int * int ``, from the tuple
+  OCaml stores in the variant's payload field. It read them as consecutive
+  fields of the variant block instead, returning garbage or panicking.
+
+- `#[derive(FromOCaml)]` on a polymorphic variant whose cases are named
+  `None`, `Some`, `Ok` or `Err` now compiles. The generated code bound each
+  case's tag hash to a variable named after the case, which may not shadow
+  the prelude's variants.
+
+- `DuneBuilder::with_profile` no longer reads objects from
+  `_build/<profile>`. Dune writes to `_build/default` whatever the profile, so
+  a non-default profile made the builder panic or read stale objects.
 
 ### Removed
 

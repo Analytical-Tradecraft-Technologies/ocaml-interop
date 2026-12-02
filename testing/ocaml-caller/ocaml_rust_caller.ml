@@ -13,8 +13,11 @@ type movement =
 type movement_polymorphic =
   [ `Step of int
   | `Expand of int * int
+  | `Move of int * int
   | `RotateLeft
   | `RotateRight ]
+
+type point = { x : float; y : float }
 
 exception RustPanic of string
 
@@ -35,6 +38,9 @@ module Rust = struct
   [@@unboxed] [@@noalloc]
 
   external increment_bytes : bytes -> int -> bytes = "rust_increment_bytes"
+  external replace_rooted : string -> string -> string = "rust_replace_rooted"
+  external double_point : point -> point = "rust_double_point"
+  external make_point : float -> float -> point = "rust_make_point"
   external string_of_bytes : bytes -> string = "rust_string_of_bytes"
 
   external increment_ints_list : int list -> int list
@@ -61,6 +67,9 @@ module Rust = struct
 
   external string_of_polymorphic_movement : movement_polymorphic -> string
     = "rust_string_of_polymorphic_movement"
+  external describe_prelude_named :
+    [ `None | `Some of int | `Ok | `Err of string ] -> string
+    = "rust_describe_prelude_named"
   external labelled_texts : int -> [ `Text of string ] list = "rust_labelled_texts"
 
   external call_ocaml_closure : (int -> int) -> (int, string) result
@@ -72,6 +81,10 @@ module Rust = struct
   external rust_rust_add_7ints :
     int -> int -> int -> int -> int -> int -> int -> int
     = "rust_rust_add_7ints_byte" "rust_rust_add_7ints"
+  external count_true :
+    (bool[@untagged]) -> (bool[@untagged]) -> (bool[@untagged]) ->
+    (bool[@untagged]) -> (bool[@untagged]) -> (bool[@untagged]) ->
+    (int[@untagged]) = "rust_count_true_byte" "rust_count_true"
   external rust_should_panic_with_message : string -> bool -> unit = "rust_should_panic_with_message"
   external panic_while_releasing_lock : string -> bool -> unit = "rust_panic_while_releasing_lock"
   external release_with_pending_signal : unit -> unit = "rust_release_with_pending_signal"
@@ -140,6 +153,22 @@ let test_string_of_bytes () =
   Alcotest.(check string)
     "Invalid UTF-8 is replaced" "a\xef\xbf\xbdb"
     (Rust.string_of_bytes (Bytes.of_string "a\xffb"))
+
+(* Exported arguments may be declared [mut] or with an explicit lifetime. *)
+let test_mut_and_lifetime_args () =
+  Alcotest.(check string)
+    "The root holds the replacement" "replacement"
+    (Rust.replace_rooted "original" "replacement")
+
+(* OCaml stores a record whose fields are all floats as a flat block of
+   unboxed doubles, so converting one must not treat its fields as values. *)
+let test_float_record () =
+  let made = Rust.make_point 0.5 7.0 in
+  Alcotest.(check (pair (float 0.) (float 0.)))
+    "Built from Rust" (0.5, 7.0) (made.x, made.y);
+  let doubled = Rust.double_point { x = 1.5; y = -2.25 } in
+  Alcotest.(check (pair (float 0.) (float 0.)))
+    "Both coordinates doubled" (3.0, -4.5) (doubled.x, doubled.y)
 
 let test_increment_ints_list () =
   let expected = [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10 ] in
@@ -223,15 +252,23 @@ let test_polymorphic_variant_payload_survives_gc () =
         Alcotest.failf "Item %d holds %S instead of %S" i text expected)
     texts
 
+(* Polymorphic variant cases may be named like Rust's prelude variants. *)
+let test_prelude_named_polymorphic_variant () =
+  Alcotest.(check (list string))
+    "Each case converts" [ "None"; "Some 5"; "Ok"; "Err no" ]
+    (List.map Rust.describe_prelude_named
+       [ `None; `Some 5; `Ok; `Err "no" ])
+
 let test_interpret_polymorphic_movement () =
   let expected =
-    [ "`RotateLeft"; "`Step(10)"; "`Expand(1, 2)" ]
+    [ "`RotateLeft"; "`Step(10)"; "`Expand(1, 2)"; "`Move(3, 4)" ]
   in
   let result =
     [
       Rust.string_of_polymorphic_movement `RotateLeft;
       Rust.string_of_polymorphic_movement (`Step 10);
       Rust.string_of_polymorphic_movement (`Expand (1, 2));
+      Rust.string_of_polymorphic_movement (`Move (3, 4));
     ]
   in
   Alcotest.(check (list string))
@@ -263,6 +300,13 @@ let test_call_ocaml_closure_and_return_exn () =
   let exn = Alcotest.of_pp Base.Exn.pp in
   Alcotest.(check (list (result int exn)))
     "Call a closure and return exn" expected result
+
+(* An export with [bool] arguments and a bytecode stub compiles and passes
+   each [bool] through. *)
+let test_bool_args_with_bytecode_stub () =
+  Alcotest.(check int)
+    "Count the true arguments" 4
+    (Rust.count_true true false true true false true)
 
 let test_byte_function () =
   let expected = 1 + 2 + 3 + 4 + 5 + 6 + 7 in
@@ -496,6 +540,9 @@ let () =
           test_case "Rust.twice_boxed_float" `Quick test_twice_boxed_float;
           test_case "Rust.twice_unboxed_float" `Quick test_twice_unboxed_float;
           test_case "Rust.increment_bytes" `Quick test_increment_bytes;
+          test_case "mut and lifetime arguments" `Quick
+            test_mut_and_lifetime_args;
+          test_case "Float record" `Quick test_float_record;
           test_case "Rust.string_of_bytes" `Quick test_string_of_bytes;
           test_case "Rust.increment_ints_list" `Quick test_increment_ints_list;
           test_case "Rust.increment_ints_uniform_array" `Quick
@@ -518,12 +565,16 @@ let () =
           test_case "Rust.string_of_movement" `Quick test_interpret_movement;
           test_case "Rust.string_of_polymorphic_movement" `Quick
             test_interpret_polymorphic_movement;
+          test_case "Prelude-named polymorphic variant" `Quick
+            test_prelude_named_polymorphic_variant;
           test_case "Polymorphic variant payload survives a GC" `Quick
             test_polymorphic_variant_payload_survives_gc;
           test_case "Rust.call_ocaml_closure" `Quick test_call_ocaml_closure;
           test_case "Rust.call_ocaml_closure_and_return_exn" `Quick
             test_call_ocaml_closure_and_return_exn;
           test_case "Rust.rust_rust_add_7ints" `Quick test_byte_function;
+          test_case "bool arguments with a bytecode stub" `Quick
+            test_bool_args_with_bytecode_stub;
           test_case "Rust.rust_should_panic_with_message" `Quick test_rust_panic_with_message;
           test_case "Rust.panic_while_releasing_lock" `Quick test_panic_while_releasing_lock;
           test_case "RustPanic exception survives a GC" `Quick

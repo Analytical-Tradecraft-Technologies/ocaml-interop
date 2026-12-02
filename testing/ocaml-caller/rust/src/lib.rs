@@ -33,12 +33,31 @@ enum Movement {
     RotateRight,
 }
 
+/// A record whose fields are all floats, which OCaml stores as a flat block
+/// of unboxed doubles.
+#[derive(ToOCaml, FromOCaml)]
+struct Point {
+    x: f64,
+    y: f64,
+}
+
 /// A polymorphic variant whose case has a single payload, converted by
 /// `#[derive(ToOCaml)]`.
 #[derive(ToOCaml)]
 #[ocaml(polymorphic_variant)]
 enum Labelled {
     Text(String),
+}
+
+/// A polymorphic variant whose cases share names with Rust's prelude
+/// variants, which the derive must not shadow or clash with.
+#[derive(FromOCaml)]
+#[ocaml(polymorphic_variant)]
+enum PreludeNamed {
+    None,
+    Some(#[ocaml(as_ = "OCamlInt")] i64),
+    Ok,
+    Err(String),
 }
 
 #[derive(FromOCaml)]
@@ -54,6 +73,10 @@ enum PolymorphicMovement {
         #[ocaml(as_ = "OCamlInt")]
         height: i64,
     },
+    Move(
+        #[ocaml(as_ = "OCamlInt")] i64,
+        #[ocaml(as_ = "OCamlInt")] i64,
+    ),
     RotateLeft,
     RotateRight,
 }
@@ -252,6 +275,7 @@ pub fn rust_string_of_polymorphic_movement(
         PolymorphicMovement::Expand { width, height } => {
             format!("`Expand({}, {})", width, height)
         }
+        PolymorphicMovement::Move(x, y) => format!("`Move({}, {})", x, y),
         PolymorphicMovement::RotateLeft => "`RotateLeft".to_owned(),
         PolymorphicMovement::RotateRight => "`RotateRight".to_owned(),
     };
@@ -288,6 +312,26 @@ pub fn rust_call_ocaml_closure_and_return_exn(
             alloc_error(cr, &ocaml_error)
         }
     }
+}
+
+/// Counts how many of six `bool` arguments are true. It takes six so that
+/// its bytecode stub uses the many-argument convention it is generated for.
+#[ocaml_interop::export(bytecode = "rust_count_true_byte")]
+pub fn rust_count_true(
+    _cr: &mut OCamlRuntime,
+    a: bool,
+    b: bool,
+    c: bool,
+    d: bool,
+    e: bool,
+    f: bool,
+) -> isize {
+    [a, b, c, d, e, f]
+        .into_iter()
+        .filter(|&flag| flag)
+        .count()
+        .try_into()
+        .expect("at most six")
 }
 
 #[ocaml_interop::export(bytecode = "rust_rust_add_7ints_byte")]
@@ -743,4 +787,58 @@ pub fn rust_labelled_texts(
         .map(|i| Labelled::Text(format!("item {i}")))
         .collect();
     items.to_ocaml(cr)
+}
+
+/// Re-roots `kept` to `replacement` and returns it. `kept` is declared `mut`
+/// because `BoxRoot::keep` needs it, and `replacement` spells out its
+/// lifetime: `#[export]` must accept both forms of argument.
+#[ocaml_interop::export]
+pub fn rust_replace_rooted(
+    cr: &mut OCamlRuntime,
+    mut kept: BoxRoot<String>,
+    replacement: OCaml<'_, String>,
+) -> OCaml<String> {
+    kept.keep(replacement);
+    kept.get(cr)
+}
+
+/// Reads `point` and returns it with both coordinates doubled, so a test can
+/// check both directions of the float record conversion.
+#[ocaml_interop::export]
+pub fn rust_double_point(cr: &mut OCamlRuntime, point: OCaml<Point>) -> OCaml<Point> {
+    let point: Point = point.to_rust();
+    let doubled = Point {
+        x: point.x * 2.0,
+        y: point.y * 2.0,
+    };
+    doubled.to_ocaml(cr)
+}
+
+/// Builds a `Point` from two OCaml floats, converting only from Rust to OCaml.
+#[ocaml_interop::export]
+pub fn rust_make_point(
+    cr: &mut OCamlRuntime,
+    x: OCaml<OCamlFloat>,
+    y: OCaml<OCamlFloat>,
+) -> OCaml<Point> {
+    let point = Point {
+        x: x.to_rust(),
+        y: y.to_rust(),
+    };
+    point.to_ocaml(cr)
+}
+
+/// Describes a `PreludeNamed` value, so a test can check each case converts.
+#[ocaml_interop::export]
+pub fn rust_describe_prelude_named(
+    cr: &mut OCamlRuntime,
+    value: OCaml<PreludeNamed>,
+) -> OCaml<String> {
+    let description = match value.to_rust() {
+        PreludeNamed::None => "None".to_owned(),
+        PreludeNamed::Some(n) => format!("Some {n}"),
+        PreludeNamed::Ok => "Ok".to_owned(),
+        PreludeNamed::Err(message) => format!("Err {message}"),
+    };
+    description.to_ocaml(cr)
 }

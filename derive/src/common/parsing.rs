@@ -253,7 +253,13 @@ pub fn extract_inner_type_from_path(
 
     match &last_segment.arguments {
         PathArguments::AngleBracketed(params) => {
-            if let Some(syn::GenericArgument::Type(inner_ty)) = params.args.first() {
+            // `T` is the first type argument; a lifetime such as `'_` in
+            // `OCaml<'_, T>` may come before it.
+            let inner_ty = params.args.iter().find_map(|arg| match arg {
+                syn::GenericArgument::Type(ty) => Some(ty),
+                _ => None,
+            });
+            if let Some(inner_ty) = inner_ty {
                 Ok(Box::new(inner_ty.clone()))
             } else {
                 Err(syn::Error::new_spanned(

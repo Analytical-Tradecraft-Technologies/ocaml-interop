@@ -57,4 +57,4 @@ The `DuneBuilder` can be configured using a fluent interface:
 - **`with_dune_invocation(invocation: DuneInvocation)`**: Specifies how to call `dune`:
     - `DuneInvocation::OpamExec` (default): Uses `opam exec -- dune ...`.
     - `DuneInvocation::System`: Uses `dune ...` directly from the system path.
-- **`build(target: T)`**: Executes the `dune build` command for the specified `target` (e.g., `my_lib.a`, `my_exe.exe.o`) and returns a `Vec<PathBuf>` of the compiled object files found in the build directory.
+- **`build(target: T)`**: Executes the `dune build` command for the specified `target`, an object file such as `my_exe.exe.o` from an executable with `(modes object)`, and returns a `Vec<PathBuf>` holding that one file's path. Other object files in the build directory, such as other executables' objects or foreign stubs already linked into `my_exe.exe.o`, are not returned.
