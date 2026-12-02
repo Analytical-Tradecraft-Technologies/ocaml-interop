@@ -98,6 +98,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now replaced with U+FFFD, as when converting an OCaml `string`. Convert into
   `Vec<u8>` to keep the exact bytes.
 
+- `#[derive(ToOCaml)]` and `#[derive(FromOCaml)]` on a struct whose named
+  fields are all `f64` now use OCaml's layout for a record whose fields are
+  all floats: a flat block of unboxed doubles. They used a block of boxed
+  floats, so OCaml read pointers as numbers, and converting such a record
+  from OCaml panicked.
+
 - `#[derive(ToOCaml)]` on a polymorphic variant whose case has a single
   payload now roots the payload while it allocates the variant's block. A
   garbage collection run by that allocation could move the payload, leaving
