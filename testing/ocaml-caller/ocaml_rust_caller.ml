@@ -232,6 +232,38 @@ let test_byte_function () =
   let result = Rust.rust_rust_add_7ints 1 2 3 4 5 6 7 in
   Alcotest.(check int) "Call a bytecode function" expected result
 
+(* The exception registered as "rust_panic_exn" is a heap block that the GC
+   moves, so Rust must read it from its registration at every panic rather
+   than keep a copy. A local exception's constructor starts in the minor heap,
+   so a copy taken at the first panic goes stale at the next collection. *)
+let test_panic_exception_survives_gc () =
+  let module Fresh = struct
+    exception Panic of string
+  end in
+  Callback.register_exception "rust_panic_exn" (Fresh.Panic "");
+  Fun.protect
+    ~finally:(fun () ->
+      Callback.register_exception "rust_panic_exn" (RustPanic ""))
+    (fun () ->
+      let raised message =
+        match Rust.rust_should_panic_with_message message true with
+        | () -> "no exception"
+        | exception Fresh.Panic m -> "Fresh.Panic " ^ m
+        | exception RustPanic m -> "an earlier RustPanic " ^ m
+        | exception Failure m -> "Failure " ^ m
+        (* Not printed: a stale constructor can make it unreadable. *)
+        | exception _ -> "an unexpected exception"
+      in
+      Alcotest.(check string)
+        "Panic raises the registered exception" "Fresh.Panic before"
+        (raised "before");
+      Gc.minor ();
+      Gc.full_major ();
+      Gc.compact ();
+      Alcotest.(check string)
+        "Panic after a GC raises the same exception" "Fresh.Panic after"
+        (raised "after"))
+
 let test_rust_panic_with_message () =
   let panic_message_from_ocaml = "This is a custom panic message" in
   Alcotest.check_raises "Rust function panics with a specific message when bool is true"
@@ -406,6 +438,8 @@ let () =
           test_case "Rust.rust_rust_add_7ints" `Quick test_byte_function;
           test_case "Rust.rust_should_panic_with_message" `Quick test_rust_panic_with_message;
           test_case "Rust.panic_while_releasing_lock" `Quick test_panic_while_releasing_lock;
+          test_case "RustPanic exception survives a GC" `Quick
+            test_panic_exception_survives_gc;
         ] );
     ];
   Rust.tests_teardown ()
