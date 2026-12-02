@@ -144,6 +144,40 @@ fn process_bytecode_argument(
     Ok((preparations, quote! { #target_var_ident }))
 }
 
+/// Checks, in debug builds, that the bytecode function `bytecode_fn_name` was
+/// called with `arg_count` arguments (`argn`), and panics otherwise.
+pub(crate) fn bytecode_arity_check(bytecode_fn_name: &syn::Ident, arg_count: usize) -> TokenStream {
+    quote! {
+        if cfg!(debug_assertions) {
+            if (argn as usize) != #arg_count {
+                panic!("Bytecode function '{}' called with incorrect number of arguments: expected {}, got {}.",
+                       stringify!(#bytecode_fn_name), #arg_count, argn);
+            }
+        }
+    }
+}
+
+/// Runs an exported function's `logic` under `catch_unwind`. A panic must not
+/// unwind into OCaml's C frames, so a caught one is raised in OCaml as an
+/// exception instead.
+pub(crate) fn catch_panics(logic: TokenStream) -> TokenStream {
+    quote! {
+        let result = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+            #logic
+        }));
+        match result {
+            Ok(value) => value,
+            Err(panic_payload) => {
+                unsafe {
+                    ::ocaml_interop::internal::process_panic_payload_and_raise_ocaml_exception(panic_payload);
+                    // This part should be unreachable as the above function raises an OCaml exception and doesn't return.
+                    ::std::unreachable!("process_panic_payload_and_raise_ocaml_exception should not return");
+                }
+            }
+        }
+    }
+}
+
 /// Generate bytecode version of the function if requested
 fn generate_bytecode_function(
     data: &ExportedFnData,
@@ -173,10 +207,7 @@ fn generate_bytecode_function(
         quote! { result }
     };
 
-    let arity_check_panic = quote! {
-        panic!("Bytecode function '{}' called with incorrect number of arguments: expected {}, got {}.",
-               stringify!(#bytecode_fn_name), #arg_count, argn);
-    };
+    let arity_check = bytecode_arity_check(bytecode_fn_name, arg_count);
 
     Ok(quote! {
         #[no_mangle]
@@ -186,11 +217,7 @@ fn generate_bytecode_function(
         ) -> ::ocaml_interop::RawOCaml {
             #(#bytecode_arg_preparations)*
 
-            if cfg!(debug_assertions) {
-                if (argn as usize) != #arg_count {
-                    #arity_check_panic
-                }
-            }
+            #arity_check
 
             let result = #native_fn_name(#(#native_call_args_for_bytecode),*);
             #return_conversion_logic
@@ -226,22 +253,7 @@ pub(crate) fn expand_function_from_data(data: &ExportedFnData) -> Result<TokenSt
     let final_panic_handled_logic = if data.noalloc || data.no_panic_catch {
         main_logic_block.clone() // No panic catching
     } else {
-        // Default: catch panics
-        quote! {
-            let result = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
-                #main_logic_block
-            }));
-            match result {
-                Ok(value) => value,
-                Err(panic_payload) => {
-                    unsafe {
-                        ::ocaml_interop::internal::process_panic_payload_and_raise_ocaml_exception(panic_payload);
-                        // This part should be unreachable as the above function raises an OCaml exception and doesn't return.
-                        ::std::unreachable!("process_panic_payload_and_raise_ocaml_exception should not return");
-                    }
-                }
-            }
-        }
+        catch_panics(main_logic_block)
     };
 
     // Step 6: Generate the native function implementation
