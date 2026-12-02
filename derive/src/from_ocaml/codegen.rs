@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use proc_macro2::TokenStream;
-use quote::quote;
+use quote::{format_ident, quote};
 use syn::{DeriveInput, Ident};
 
 use crate::common::{
@@ -66,6 +66,15 @@ fn generate_error_branch(
     }
 }
 
+/// The local variable holding the tag hash of `variant_ident`.
+///
+/// It is prefixed rather than named after the variant itself, because a
+/// `let` binding may not be named like a variant in scope, such as the
+/// prelude's `None`, `Some`, `Ok` or `Err`.
+fn tag_hash_binding(variant_ident: &Ident) -> Ident {
+    format_ident!("__ocaml_interop_tag_{}", variant_ident)
+}
+
 /// Generates hash computation setup code for variants
 fn generate_variant_hash_setup(
     variants: &[&crate::common::parsing::VariantRep],
@@ -76,9 +85,10 @@ fn generate_variant_hash_setup(
             let variant_ident = &v.ident;
             let tag_str = v.attrs.get_tag().as_ref();
             let poly_tag = generate_polytag_hash(variant_ident, tag_str);
+            let binding = tag_hash_binding(variant_ident);
             quote! {
                 #[allow(non_snake_case)]
-                let #variant_ident = #poly_tag;
+                let #binding = #poly_tag;
             }
         })
         .collect()
@@ -129,8 +139,9 @@ fn generate_polymorphic_variant_extraction(
         _ => quote! { Self::#variant_ident { #(#bindings),* } },
     };
 
+    let tag_hash = tag_hash_binding(variant_ident);
     Ok(quote! {
-        unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } == #variant_ident {
+        unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } == #tag_hash {
             #extraction
             return #construction;
         }
@@ -214,8 +225,9 @@ fn generate_polymorphic_enum_body(
         .iter()
         .map(|v| {
             let variant_ident = &v.ident;
+            let tag_hash = tag_hash_binding(variant_ident);
             quote! {
-                raw_val == #variant_ident {
+                raw_val == #tag_hash {
                     return Self::#variant_ident;
                 }
             }

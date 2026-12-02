@@ -49,6 +49,17 @@ enum Labelled {
     Text(String),
 }
 
+/// A polymorphic variant whose cases share names with Rust's prelude
+/// variants, which the derive must not shadow or clash with.
+#[derive(FromOCaml)]
+#[ocaml(polymorphic_variant)]
+enum PreludeNamed {
+    None,
+    Some(#[ocaml(as_ = "OCamlInt")] i64),
+    Ok,
+    Err(String),
+}
+
 #[derive(FromOCaml)]
 #[ocaml(polymorphic_variant)]
 enum PolymorphicMovement {
@@ -782,4 +793,19 @@ pub fn rust_make_point(
         y: y.to_rust(),
     };
     point.to_ocaml(cr)
+}
+
+/// Describes a `PreludeNamed` value, so a test can check each case converts.
+#[ocaml_interop::export]
+pub fn rust_describe_prelude_named(
+    cr: &mut OCamlRuntime,
+    value: OCaml<PreludeNamed>,
+) -> OCaml<String> {
+    let description = match value.to_rust() {
+        PreludeNamed::None => "None".to_owned(),
+        PreludeNamed::Some(n) => format!("Some {n}"),
+        PreludeNamed::Ok => "Ok".to_owned(),
+        PreludeNamed::Err(message) => format!("Err {message}"),
+    };
+    description.to_ocaml(cr)
 }

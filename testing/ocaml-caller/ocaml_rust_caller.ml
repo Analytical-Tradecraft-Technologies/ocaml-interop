@@ -66,6 +66,9 @@ module Rust = struct
 
   external string_of_polymorphic_movement : movement_polymorphic -> string
     = "rust_string_of_polymorphic_movement"
+  external describe_prelude_named :
+    [ `None | `Some of int | `Ok | `Err of string ] -> string
+    = "rust_describe_prelude_named"
   external labelled_texts : int -> [ `Text of string ] list = "rust_labelled_texts"
 
   external call_ocaml_closure : (int -> int) -> (int, string) result
@@ -237,6 +240,13 @@ let test_polymorphic_variant_payload_survives_gc () =
       if text <> expected then
         Alcotest.failf "Item %d holds %S instead of %S" i text expected)
     texts
+
+(* Polymorphic variant cases may be named like Rust's prelude variants. *)
+let test_prelude_named_polymorphic_variant () =
+  Alcotest.(check (list string))
+    "Each case converts" [ "None"; "Some 5"; "Ok"; "Err no" ]
+    (List.map Rust.describe_prelude_named
+       [ `None; `Some 5; `Ok; `Err "no" ])
 
 let test_interpret_polymorphic_movement () =
   let expected =
@@ -535,6 +545,8 @@ let () =
           test_case "Rust.string_of_movement" `Quick test_interpret_movement;
           test_case "Rust.string_of_polymorphic_movement" `Quick
             test_interpret_polymorphic_movement;
+          test_case "Prelude-named polymorphic variant" `Quick
+            test_prelude_named_polymorphic_variant;
           test_case "Polymorphic variant payload survives a GC" `Quick
             test_polymorphic_variant_payload_survives_gc;
           test_case "Rust.call_ocaml_closure" `Quick test_call_ocaml_closure;
