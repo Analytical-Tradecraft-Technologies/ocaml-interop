@@ -139,9 +139,13 @@ fn assert_expands_with_bytecode(
     );
 }
 
-/// The bytecode shim `bytecode_name` that reads each argument from `argv`,
-/// applies its entry of `conversions` (none for an OCaml value), calls
-/// `native_name`, and converts its result with `convert_result`.
+/// The bytecode shim `bytecode_name` that converts each argument with its
+/// entry of `conversions` (none for an OCaml value), calls `native_name`, and
+/// converts its result with `convert_result`.
+///
+/// With at most five arguments the bytecode interpreter passes them as
+/// separate parameters; with more it passes an `argv` array and a count, which
+/// the shim reads and checks.
 fn expected_bytecode_fn(
     bytecode_name: &str,
     native_name: &str,
@@ -150,32 +154,48 @@ fn expected_bytecode_fn(
 ) -> TokenStream {
     let bytecode_name = format_ident!("{bytecode_name}");
     let native_name = format_ident!("{native_name}");
-    let arity_check = bytecode_arity_check(&bytecode_name, conversions.len());
+    let direct = conversions.len() <= 5;
     let arguments = conversions.iter().map(|(name, _)| format_ident!("{name}"));
-    let reads = conversions
-        .iter()
-        .enumerate()
-        .map(|(index, (name, conversion))| {
-            let raw = format_ident!("__ocaml_interop_arg_{index}");
-            let name = format_ident!("{name}");
-            let value = if conversion.is_empty() {
-                quote! { #raw }
-            } else {
-                quote! { #conversion(#raw) }
-            };
-            quote! {
-                #[allow(clippy::not_unsafe_ptr_arg_deref)]
-                let #raw = unsafe { ::core::ptr::read(argv.add(#index)) };
-                let #name = #value;
-            }
-        });
+    let raw_names: Vec<_> = (0..conversions.len())
+        .map(|index| format_ident!("__ocaml_interop_arg_{index}"))
+        .collect();
+    let conversions =
+        conversions
+            .iter()
+            .zip(&raw_names)
+            .enumerate()
+            .map(|(index, ((name, conversion), raw))| {
+                let name = format_ident!("{name}");
+                let value = if conversion.is_empty() {
+                    quote! { #raw }
+                } else {
+                    quote! { #conversion(#raw) }
+                };
+                let read = if direct {
+                    quote! {}
+                } else {
+                    quote! {
+                        #[allow(clippy::not_unsafe_ptr_arg_deref)]
+                        let #raw = unsafe { ::core::ptr::read(argv.add(#index)) };
+                    }
+                };
+                quote! { #read let #name = #value; }
+            });
+    let (params, arity_check) = if direct {
+        (
+            quote! { #(#raw_names: ::ocaml_interop::RawOCaml),* },
+            quote! {},
+        )
+    } else {
+        (
+            quote! { argv: *mut ::ocaml_interop::RawOCaml, argn: ::std::os::raw::c_int },
+            bytecode_arity_check(&bytecode_name, raw_names.len()),
+        )
+    };
     quote! {
         #[no_mangle]
-        pub extern "C" fn #bytecode_name(
-            argv: *mut ::ocaml_interop::RawOCaml,
-            argn: ::std::os::raw::c_int
-        ) -> ::ocaml_interop::RawOCaml {
-            #(#reads)*
+        pub extern "C" fn #bytecode_name(#params) -> ::ocaml_interop::RawOCaml {
+            #(#conversions)*
             #arity_check
             let result = #native_name(#(#arguments),*);
             #convert_result

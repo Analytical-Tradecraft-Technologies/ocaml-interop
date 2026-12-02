@@ -102,10 +102,20 @@ fn process_return_type(data: &ExportedFnData) -> Result<(TokenStream, TokenStrea
     }
 }
 
+/// The most arguments the OCaml bytecode interpreter passes to a C primitive
+/// as separate parameters. A primitive with more receives them as an `argv`
+/// array and a count `argn` instead.
+const MAX_DIRECT_BYTECODE_ARGS: usize = 5;
+
 /// Process a single argument for bytecode function generation
+///
+/// The raw argument is named `__ocaml_interop_arg_<index>`. When
+/// `from_argv` is set it is read from the `argv` array first; otherwise it is
+/// one of the stub's own parameters.
 fn process_bytecode_argument(
     p_arg: &crate::export::core::ProcessedArg,
     index: usize,
+    from_argv: bool,
 ) -> Result<(Vec<TokenStream>, TokenStream), Error> {
     let mut preparations = Vec::new();
     let raw_val_ident = format_ident!("__ocaml_interop_arg_{}", index);
@@ -114,10 +124,12 @@ fn process_bytecode_argument(
         _ => format_ident!("__ocaml_interop_converted_arg_{}", index),
     };
 
-    preparations.push(quote! {
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        let #raw_val_ident = unsafe { ::core::ptr::read(argv.add(#index)) };
-    });
+    if from_argv {
+        preparations.push(quote! {
+            #[allow(clippy::not_unsafe_ptr_arg_deref)]
+            let #raw_val_ident = unsafe { ::core::ptr::read(argv.add(#index)) };
+        });
+    }
 
     match &p_arg.type_detail {
         InteropTypeDetail::OCaml { .. } | InteropTypeDetail::BoxRoot { .. } => {
@@ -190,8 +202,12 @@ fn generate_bytecode_function(
     let mut bytecode_arg_preparations = Vec::new();
     let mut native_call_args_for_bytecode = Vec::new();
 
+    // The bytecode interpreter passes up to MAX_DIRECT_BYTECODE_ARGS
+    // arguments to a primitive directly, and more as an array with a count.
+    let direct = arg_count <= MAX_DIRECT_BYTECODE_ARGS;
+
     for (i, p_arg) in data.processed_args.iter().enumerate() {
-        let (mut preps, arg) = process_bytecode_argument(p_arg, i)?;
+        let (mut preps, arg) = process_bytecode_argument(p_arg, i, !direct)?;
         bytecode_arg_preparations.append(&mut preps);
         native_call_args_for_bytecode.push(arg);
     }
@@ -207,14 +223,25 @@ fn generate_bytecode_function(
         quote! { result }
     };
 
-    let arity_check = bytecode_arity_check(bytecode_fn_name, arg_count);
+    let (params, arity_check) = if direct {
+        let params = (0..arg_count).map(|index| {
+            let raw_val_ident = format_ident!("__ocaml_interop_arg_{}", index);
+            quote! { #raw_val_ident: ::ocaml_interop::RawOCaml }
+        });
+        (quote! { #(#params),* }, quote! {})
+    } else {
+        (
+            quote! {
+                argv: *mut ::ocaml_interop::RawOCaml,
+                argn: ::std::os::raw::c_int
+            },
+            bytecode_arity_check(bytecode_fn_name, arg_count),
+        )
+    };
 
     Ok(quote! {
         #[no_mangle]
-        #visibility extern "C" fn #bytecode_fn_name(
-            argv: *mut ::ocaml_interop::RawOCaml,
-            argn: ::std::os::raw::c_int
-        ) -> ::ocaml_interop::RawOCaml {
+        #visibility extern "C" fn #bytecode_fn_name(#params) -> ::ocaml_interop::RawOCaml {
             #(#bytecode_arg_preparations)*
 
             #arity_check
