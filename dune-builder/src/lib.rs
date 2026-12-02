@@ -41,7 +41,8 @@ fn dir_relative_to_dune_project<P: AsRef<Path>, Q: AsRef<Path>>(
 pub struct DuneBuilder {
     /// Absolute path to the directory containing the dune-project file.
     dune_project_dir: PathBuf,
-    /// Absolute path to the dune build output directory (e.g. <dune_project_dir>/_build/<profile>).
+    /// Absolute path to dune's output for its default build context,
+    /// `<dune_project_dir>/_build/default`. The build profile does not change it.
     dune_build_dir: PathBuf,
     /// Path to the OCaml source directory, relative to the dune project root (e.g. "ocaml").
     ocaml_build_dir: PathBuf,
@@ -74,7 +75,9 @@ impl DuneBuilder {
         let ocaml_build_dir = PathBuf::from(ocaml_build_dir_str);
 
         let profile = "default".to_string();
-        let dune_build_dir = dune_project_dir.join("_build").join(&profile);
+        // `default` names dune's build context, not the profile: `--profile`
+        // changes how dune compiles but not the directory it writes to.
+        let dune_build_dir = dune_project_dir.join("_build").join("default");
 
         Self {
             dune_project_dir,
@@ -88,13 +91,12 @@ impl DuneBuilder {
 
     /// Returns a new `DuneBuilder` instance with the specified build profile.
     ///
-    /// The build output directory will be adjusted to `<dune_project_dir>/_build/<profile_name>`.
+    /// The profile is passed to `dune build --profile`. Objects are still read
+    /// from `<dune_project_dir>/_build/default`, where dune writes whatever the
+    /// profile.
     pub fn with_profile(self, profile_name: &str) -> Self {
-        let new_profile = profile_name.to_string();
-        let new_dune_build_dir = self.dune_project_dir.join("_build").join(&new_profile);
         Self {
-            dune_build_dir: new_dune_build_dir,
-            profile: new_profile,
+            profile: profile_name.to_string(),
             ..self
         }
     }
@@ -165,7 +167,6 @@ impl DuneBuilder {
         }
 
         // Find all .o files in the build output directory for the ocaml dir.
-        // self.dune_build_dir is already profile-aware.
         let build_output_dir = self.dune_build_dir.join(&self.ocaml_build_dir);
         let mut objects = Vec::new();
         match std::fs::read_dir(&build_output_dir) {

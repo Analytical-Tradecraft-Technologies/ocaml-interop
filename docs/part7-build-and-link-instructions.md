@@ -173,7 +173,7 @@ This file defines how to build the OCaml object files.
  (libraries threads)  ; `threads` library is required
 )
 ```
-This Dune configuration will compile `math_ops.ml` into object files (like `math_ops.cmx`, `math_ops.o`). The `(modes object)` stanza is key here. The output object files will typically be in `ocaml_math_lib/_build/default/` (or a similar path depending on the profile and if `ocaml_math_lib` is the root of the dune project).
+This Dune configuration will compile `math_ops.ml` into object files (like `math_ops.cmx`, `math_ops.o`). The `(modes object)` stanza is key here. The output object files will be in `ocaml_math_lib/_build/default/`, since `ocaml_math_lib` is the root of the dune project; the build profile does not change this directory.
 
 To make OCaml functions callable from Rust, you would typically register them in your OCaml code, for example, in `math_ops.ml`:
 ```ocaml
@@ -235,7 +235,7 @@ fn main() {
     if o_files.is_empty() {
         eprintln!("Warning: DuneBuilder found no .o files for target {}.", dune_target);
         eprintln!("Check that the dune target produces .o files in the expected directory:");
-        eprintln!("  <ocaml_lib_source_dir>/_build/<profile>/");
+        eprintln!("  <dune_project_root>/_build/default/<ocaml_lib_source_dir>/");
         // Potentially panic here if .o files are essential and not found.
     }
 
