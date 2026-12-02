@@ -328,6 +328,88 @@ pub fn rust_panic_while_releasing_lock(
     });
 }
 
+/// Exports that let OCaml check what a caught panic leaves behind once it has
+/// been raised as an OCaml exception.
+///
+/// Raising transfers control to OCaml without returning, so anything the
+/// raising Rust frame still owns at that point is never dropped. These exports
+/// make that visible: the allocator counts the bytes Rust has live, and a panic
+/// payload with a destructor counts whether it was dropped.
+mod panic_cleanup {
+    use ocaml_interop::*;
+    use std::{
+        alloc::{GlobalAlloc, Layout, System},
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    /// The system allocator, counting the bytes currently allocated through
+    /// it. Only Rust allocations go through here; OCaml's heap and Boxroot
+    /// use their own allocators, so the count is exactly what Rust owns.
+    struct CountingAllocator;
+
+    /// Bytes currently allocated by Rust code in this test program.
+    static LIVE_BYTES: AtomicUsize = AtomicUsize::new(0);
+
+    // SAFETY: every call forwards to `System` with the caller's layout, which
+    // upholds `GlobalAlloc`'s contract; the counter does not affect the
+    // returned memory.
+    unsafe impl GlobalAlloc for CountingAllocator {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            let ptr = System.alloc(layout);
+            if !ptr.is_null() {
+                LIVE_BYTES.fetch_add(layout.size(), Ordering::Relaxed);
+            }
+            ptr
+        }
+
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            LIVE_BYTES.fetch_sub(layout.size(), Ordering::Relaxed);
+            System.dealloc(ptr, layout);
+        }
+    }
+
+    #[global_allocator]
+    static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+    /// Returns the bytes Rust code currently has allocated.
+    #[ocaml_interop::export]
+    pub fn rust_live_heap_bytes(cr: &mut OCamlRuntime, _unit: OCaml<()>) -> OCaml<OCamlInt> {
+        let live = i64::try_from(LIVE_BYTES.load(Ordering::Relaxed))
+            .expect("live heap bytes fit in an OCaml int");
+        unsafe { OCaml::of_i64_unchecked(live) }
+    }
+
+    /// How many `CountsDrop` panic payloads have been dropped.
+    static DROPPED_PAYLOADS: AtomicUsize = AtomicUsize::new(0);
+
+    /// A panic payload that records when it is dropped.
+    struct CountsDrop;
+
+    impl Drop for CountsDrop {
+        fn drop(&mut self) {
+            DROPPED_PAYLOADS.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Panics with a `CountsDrop` payload when `should_panic` is true, which
+    /// OCaml sees as a `RustPanic`.
+    #[ocaml_interop::export]
+    pub fn rust_panic_with_counted_payload(cr: &mut OCamlRuntime, should_panic: OCaml<bool>) {
+        let should_panic: bool = should_panic.to_rust();
+        if should_panic {
+            std::panic::panic_any(CountsDrop);
+        }
+    }
+
+    /// Returns how many `CountsDrop` payloads have been dropped so far.
+    #[ocaml_interop::export]
+    pub fn rust_dropped_panic_payloads(cr: &mut OCamlRuntime, _unit: OCaml<()>) -> OCaml<OCamlInt> {
+        let dropped = i64::try_from(DROPPED_PAYLOADS.load(Ordering::SeqCst))
+            .expect("drop count fits in an OCaml int");
+        unsafe { OCaml::of_i64_unchecked(dropped) }
+    }
+}
+
 /// Set by `rust_release_with_pending_signal` after it has re-acquired the
 /// runtime lock, so OCaml can tell whether that Rust frame ran to completion.
 static RELEASE_COMPLETED: AtomicBool = AtomicBool::new(false);

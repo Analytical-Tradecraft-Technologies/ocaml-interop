@@ -48,6 +48,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OCamlExecutor` job, or another `with_domain_lock`. It now panics with a
   message saying to use the `OCamlRuntime` handle already in scope.
 
+- A panic caught by `#[export]` no longer leaks. Raising the OCaml exception
+  leaves the Rust frame without dropping what it owns, so every panic leaked
+  its payload and a C copy of its message (about 2.2 KB per panic with a
+  1 KiB message), and a payload's destructor never ran. Both are now dropped
+  before the exception is raised. The message is also passed to OCaml whole:
+  a message containing a NUL byte used to be replaced with a generic one.
+
 ### Removed
 
 - All struct/enum mapping declarative macros. Use the derive macros instead.
