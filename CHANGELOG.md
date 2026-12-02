@@ -46,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Rc` or a `Cell` allowed data races from safe code. This is a breaking change
   for code that boxed such values; wrap them in `Arc` and `Mutex` instead.
 
+- `ocaml-interop-inspect` expands each shared block once per inspection and
+  reports later references to it as back-references. A value whose blocks
+  are shared many times was expanded once per path, which grows
+  exponentially, and a cycle was expanded down to the depth limit.
+
 - `OCamlRuntime::with_domain_lock` called before `OCamlRuntime::init` no
   longer crashes. The thread's failed registration with OCaml was mistaken for
   an earlier one, and entering the runtime then dereferenced null state
