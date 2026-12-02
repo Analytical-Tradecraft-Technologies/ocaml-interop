@@ -209,3 +209,19 @@ fn test_multiple_inspections() {
     assert_eq!(format!("{}", inspect1), format!("{}", inspect2));
     assert_eq!(inspect1.compact(), inspect2.compact());
 }
+
+/// Long string content is shortened to at most 50 bytes for display. The cut
+/// must fall on a character boundary: here byte 50 is inside the two-byte 'é'
+/// that follows 49 ASCII bytes, so the shown prefix stops before it.
+#[test]
+fn test_string_display_truncates_on_char_boundary() {
+    let content = format!("{}é and some more text", "a".repeat(49));
+    let repr = ValueRepr::String {
+        byte_length: content.len(),
+        content,
+    };
+
+    let display_str = format!("{}", repr);
+
+    assert!(display_str.contains(&format!("\"{}...\"", "a".repeat(49))));
+}
