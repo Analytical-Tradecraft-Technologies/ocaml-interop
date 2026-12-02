@@ -35,6 +35,7 @@ module Rust = struct
   [@@unboxed] [@@noalloc]
 
   external increment_bytes : bytes -> int -> bytes = "rust_increment_bytes"
+  external string_of_bytes : bytes -> string = "rust_string_of_bytes"
 
   external increment_ints_list : int list -> int list
     = "rust_increment_ints_list"
@@ -127,6 +128,17 @@ let test_increment_bytes () =
   let expected = Bytes.of_string "1111111111000000" in
   let result = Rust.increment_bytes (Bytes.of_string "0000000000000000") 10 in
   Alcotest.(check bytes) "Increment first 10 bytes" expected result
+
+(* OCaml bytes need not be UTF-8, but a Rust String must be. Converting
+   bytes to a String replaces each invalid sequence with U+FFFD, the same as
+   converting an OCaml string. *)
+let test_string_of_bytes () =
+  Alcotest.(check string)
+    "Valid UTF-8 is unchanged" "caf\xc3\xa9"
+    (Rust.string_of_bytes (Bytes.of_string "caf\xc3\xa9"));
+  Alcotest.(check string)
+    "Invalid UTF-8 is replaced" "a\xef\xbf\xbdb"
+    (Rust.string_of_bytes (Bytes.of_string "a\xffb"))
 
 let test_increment_ints_list () =
   let expected = [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10 ] in
@@ -468,6 +480,7 @@ let () =
           test_case "Rust.twice_boxed_float" `Quick test_twice_boxed_float;
           test_case "Rust.twice_unboxed_float" `Quick test_twice_unboxed_float;
           test_case "Rust.increment_bytes" `Quick test_increment_bytes;
+          test_case "Rust.string_of_bytes" `Quick test_string_of_bytes;
           test_case "Rust.increment_ints_list" `Quick test_increment_ints_list;
           test_case "Rust.increment_ints_uniform_array" `Quick
             test_increment_ints_uniform_array;

@@ -86,11 +86,23 @@ unsafe impl FromOCaml<String> for Vec<u8> {
     }
 }
 
-unsafe impl FromOCaml<String> for String {
-    fn from_ocaml(v: OCaml<String>) -> Self {
-        String::from_utf8_lossy(v.as_bytes()).into_owned()
-    }
+/// Implements `FromOCaml<$ocaml_t> for String` for OCaml `string` and `bytes`.
+///
+/// Neither OCaml type has to hold UTF-8, so invalid sequences are replaced with
+/// U+FFFD. Convert into `Vec<u8>` to keep the exact bytes.
+macro_rules! lossy_string_from_ocaml {
+    ($($ocaml_t:ty),+) => {
+        $(
+            unsafe impl FromOCaml<$ocaml_t> for String {
+                fn from_ocaml(v: OCaml<$ocaml_t>) -> Self {
+                    String::from_utf8_lossy(v.as_bytes()).into_owned()
+                }
+            }
+        )+
+    };
 }
+
+lossy_string_from_ocaml!(String, OCamlBytes);
 
 unsafe impl FromOCaml<OCamlBytes> for Vec<u8> {
     fn from_ocaml(v: OCaml<OCamlBytes>) -> Self {
@@ -105,12 +117,6 @@ unsafe impl FromOCaml<OCamlBytes> for Box<[u8]> {
     fn from_ocaml(v: OCaml<OCamlBytes>) -> Self {
         let raw_bytes = v.as_bytes();
         Box::from(raw_bytes)
-    }
-}
-
-unsafe impl FromOCaml<OCamlBytes> for String {
-    fn from_ocaml(v: OCaml<OCamlBytes>) -> Self {
-        unsafe { v.as_str_unchecked() }.to_owned()
     }
 }
 

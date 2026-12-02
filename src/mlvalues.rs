@@ -59,8 +59,8 @@ pub struct DynBox<A> {
 ///
 /// # Note
 ///
-/// Unlike with [`OCaml`]`<String>`, there is no validation being performed when converting this
-/// value into `String`.
+/// As with [`OCaml`]`<String>`, converting this value into a Rust `String` replaces invalid UTF-8
+/// with U+FFFD. Convert it into `Vec<u8>` or `Box<[u8]>` to keep the exact bytes.
 pub struct OCamlBytes {}
 
 /// [`OCaml`]`<OCamlInt>` is an OCaml integer (tagged and unboxed) value.
