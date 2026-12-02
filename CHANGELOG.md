@@ -62,6 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the exception is raised. The message is also passed to OCaml whole:
   a message containing a NUL byte used to be replaced with a generic one.
 
+- Converting `OCamlBytes` into a Rust `String` no longer builds a `String`
+  that is not valid UTF-8, which is undefined behaviour. Invalid sequences are
+  now replaced with U+FFFD, as when converting an OCaml `string`. Convert into
+  `Vec<u8>` to keep the exact bytes.
+
 ### Removed
 
 - All struct/enum mapping declarative macros. Use the derive macros instead.

@@ -104,6 +104,14 @@ pub fn rust_increment_bytes(
     vec.to_ocaml(cr)
 }
 
+/// Converts `bytes` to a Rust `String` and back, so a test can see what the
+/// conversion did to bytes that are not valid UTF-8.
+#[ocaml_interop::export]
+pub fn rust_string_of_bytes(cr: &mut OCamlRuntime, bytes: OCaml<OCamlBytes>) -> OCaml<String> {
+    let text: String = bytes.to_rust();
+    text.to_ocaml(cr)
+}
+
 #[ocaml_interop::export]
 pub fn rust_increment_ints_list(
     cr: &mut OCamlRuntime,

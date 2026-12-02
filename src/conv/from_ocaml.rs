@@ -108,9 +108,11 @@ unsafe impl FromOCaml<OCamlBytes> for Box<[u8]> {
     }
 }
 
+/// OCaml bytes need not be UTF-8, so invalid sequences are replaced with
+/// U+FFFD, as for [`OCaml`]`<String>`. Use `Vec<u8>` to keep the exact bytes.
 unsafe impl FromOCaml<OCamlBytes> for String {
     fn from_ocaml(v: OCaml<OCamlBytes>) -> Self {
-        unsafe { v.as_str_unchecked() }.to_owned()
+        String::from_utf8_lossy(v.as_bytes()).into_owned()
     }
 }
 
