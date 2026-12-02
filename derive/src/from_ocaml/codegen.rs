@@ -83,94 +83,57 @@ fn generate_variant_hash_setup(
         .collect()
 }
 
-/// Generates extraction logic for a polymorphic variant with payload
+/// Generates extraction logic for a polymorphic variant with payload.
+///
+/// OCaml stores a polymorphic variant's payload in field 1 of its block, after
+/// the tag hash in field 0. Several payload values are stored there as one
+/// tuple, not as consecutive fields, so they are read back as a tuple.
 fn generate_polymorphic_variant_extraction(
     variant: &crate::common::parsing::VariantRep,
 ) -> Result<TokenStream> {
     let variant_ident = &variant.ident;
+    let fields = &variant.fields;
 
-    match variant.kind {
-        VariantKind::Tuple => {
-            let fields = &variant.fields;
-            let field_extractions = fields
-                .iter()
-                .enumerate()
-                .map(|(idx, field)| {
-                    let ocaml_type = get_ocaml_type(field, TypeDirection::FromOCaml);
-                    let idx_lit =
-                        syn::LitInt::new(&(idx + 1).to_string(), proc_macro2::Span::call_site());
-                    let field_var = make_field_var(idx, None);
-
-                    quote! {
-                        let #field_var = unsafe { v.field::<#ocaml_type>(#idx_lit).to_rust() };
-                    }
-                })
-                .collect::<Vec<_>>();
-
-            let field_vars = (0..fields.len())
-                .map(|idx| make_field_var(idx, None))
-                .collect::<Vec<_>>();
-
-            Ok(quote! {
-                unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } == #variant_ident {
-                    #(#field_extractions)*
-                    return Self::#variant_ident(#(#field_vars),*);
-                }
-            })
-        }
-        VariantKind::Struct => {
-            let fields = &variant.fields;
-
-            if fields.len() > 1 {
-                let field_types = fields
-                    .iter()
-                    .map(|field| get_ocaml_type(field, TypeDirection::FromOCaml))
-                    .collect::<Vec<_>>();
-
-                let tuple_type = quote! { (#(#field_types),*) };
-                let field_names = fields
-                    .iter()
-                    .map(|field| field.ident.as_ref().unwrap())
-                    .collect::<Vec<_>>();
-
-                Ok(quote! {
-                    unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } == #variant_ident {
-                        let (#(#field_names),*) = unsafe {
-                            v.field::<#tuple_type>(1).to_rust()
-                        };
-                        return Self::#variant_ident { #(#field_names),* };
-                    }
-                })
-            } else {
-                let field_extractions = fields
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, field)| {
-                        let field_ident = field.ident.as_ref().unwrap();
-                        let ocaml_type = get_ocaml_type(field, TypeDirection::FromOCaml);
-                        let field_idx_lit = syn::LitInt::new(&(idx + 1).to_string(), proc_macro2::Span::call_site());
-
-                        quote! {
-                            let #field_ident = unsafe { v.field::<#ocaml_type>(#field_idx_lit).to_rust() };
-                        }
-                    })
-                    .collect::<Vec<_>>();
-
-                let field_assignments = fields
-                    .iter()
-                    .map(|field| field.ident.as_ref().unwrap())
-                    .collect::<Vec<_>>();
-
-                Ok(quote! {
-                    unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } == #variant_ident {
-                        #(#field_extractions)*
-                        return Self::#variant_ident { #(#field_assignments),* };
-                    }
-                })
-            }
-        }
+    // A struct variant binds each value to its field's name; a tuple variant
+    // binds them to `field0`, `field1`, ...
+    let bindings = match variant.kind {
+        VariantKind::Tuple => (0..fields.len())
+            .map(|idx| make_field_var(idx, None))
+            .collect::<Vec<_>>(),
+        VariantKind::Struct => fields
+            .iter()
+            .map(|field| field.ident.clone().unwrap())
+            .collect::<Vec<_>>(),
         _ => unreachable!("Unit variants should be handled separately"),
-    }
+    };
+    let field_types = fields
+        .iter()
+        .map(|field| get_ocaml_type(field, TypeDirection::FromOCaml))
+        .collect::<Vec<_>>();
+
+    let extraction = if let [binding] = bindings.as_slice() {
+        let field_type = &field_types[0];
+        quote! {
+            let #binding = unsafe { v.field::<#field_type>(1).to_rust() };
+        }
+    } else {
+        quote! {
+            let (#(#bindings),*) = unsafe {
+                v.field::<(#(#field_types),*)>(1).to_rust()
+            };
+        }
+    };
+    let construction = match variant.kind {
+        VariantKind::Tuple => quote! { Self::#variant_ident(#(#bindings),*) },
+        _ => quote! { Self::#variant_ident { #(#bindings),* } },
+    };
+
+    Ok(quote! {
+        unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } == #variant_ident {
+            #extraction
+            return #construction;
+        }
+    })
 }
 
 /// Generates FromOCaml implementation for a struct

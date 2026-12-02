@@ -13,6 +13,7 @@ type movement =
 type movement_polymorphic =
   [ `Step of int
   | `Expand of int * int
+  | `Move of int * int
   | `RotateLeft
   | `RotateRight ]
 
@@ -225,13 +226,14 @@ let test_polymorphic_variant_payload_survives_gc () =
 
 let test_interpret_polymorphic_movement () =
   let expected =
-    [ "`RotateLeft"; "`Step(10)"; "`Expand(1, 2)" ]
+    [ "`RotateLeft"; "`Step(10)"; "`Expand(1, 2)"; "`Move(3, 4)" ]
   in
   let result =
     [
       Rust.string_of_polymorphic_movement `RotateLeft;
       Rust.string_of_polymorphic_movement (`Step 10);
       Rust.string_of_polymorphic_movement (`Expand (1, 2));
+      Rust.string_of_polymorphic_movement (`Move (3, 4));
     ]
   in
   Alcotest.(check (list string))
