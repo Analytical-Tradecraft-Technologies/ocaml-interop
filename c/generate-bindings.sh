@@ -74,11 +74,16 @@ EOF
 # - The headers' comments are not copied: they are written for C, and the
 #   code example in boxroot_modify's would become a failing Rust doctest. The
 #   headers document each function.
+# - ocaml_interop_setup_lock and ocaml_interop_setup_unlock are left out on
+#   purpose: only the C takes the setup mutex, so Rust cannot hold it while
+#   calling into OCaml.
 bindgen "$tmp/c_ffi.h" \
   --output "$out" \
   --generate-inline-functions \
   --allowlist-function 'boxroot_(create|delete|modify|setup|teardown|status|error_string)' \
   --allowlist-function 'ocaml_interop_runtime_started' \
+  --allowlist-function 'ocaml_interop_thread_(acquire|release|acquire_count)' \
+  --allowlist-function 'ocaml_interop_registered_thread_count' \
   --allowlist-function 'caml_sys_get_domain_state' \
   --allowlist-var 'BOXROOT_RUNNING' \
   --allowlist-type 'boxroot|bxr_private' \

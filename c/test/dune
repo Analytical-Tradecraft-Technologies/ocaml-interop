@@ -1,12 +1,31 @@
 (executable
  (name test_ocaml_interop_c)
+ (modules test_ocaml_interop_c)
  (libraries ocaml_interop_c)
  (foreign_stubs
   (language c)
   (names test_stubs)
   (include_dirs ../lib)))
 
+; The shared thread registration count, on threads created by C, by OCaml and
+; by other domains. It runs itself as a child process to check that a release
+; without an acquire aborts.
+
+(executable
+ (name test_threads)
+ (modules test_threads)
+ (libraries ocaml_interop_c threads.posix unix)
+ (foreign_stubs
+  (language c)
+  (names test_thread_stubs)
+  (include_dirs ../lib)))
+
 (rule
  (alias runtest)
  (action
   (run ./test_ocaml_interop_c.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (run ./test_threads.exe)))

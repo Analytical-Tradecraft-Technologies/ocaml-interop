@@ -16,6 +16,11 @@ ocaml-interop's Rust code needs some C that reads OCaml's headers:
   the runtime has started. Compiled per version, a future OCaml that changes
   that internal fails to compile this C, instead of every Rust archive
   failing to link or reading the wrong memory.
+- **Thread registration** (`ocaml_interop_thread_acquire` and
+  `ocaml_interop_thread_release`), which every copy of ocaml-interop in a
+  program calls instead of OCaml's `caml_c_thread_register` and
+  `caml_c_thread_unregister`, so that the copies share one count per thread
+  (see [Thread registration](#thread-registration)).
 
 By default, the build scripts of `ocaml-boxroot-sys`, `ocaml-sys` and
 ocaml-interop compile that C with whichever `ocamlopt` they find, so the Rust
@@ -35,6 +40,7 @@ this repository's own dune files also call it `ocaml_interop_c`:
 | `platform.c` | The same, plus `../boxroot-windows.patch`: MinGW has no `posix_memalign`, so Windows uses `_aligned_malloc` and `_aligned_free` |
 | `ocaml_sys_helpers.c` | This repository: the `ocaml-sys` helper that ocaml-interop calls, written from its declaration |
 | `ocaml_interop_runtime.c` | This repository: `ocaml_interop_runtime_started`. ocaml-interop's build script compiles the same file in a default build |
+| `ocaml_interop_threads.c` | This repository: the per-thread registration count and the global setup mutex. ocaml-interop's build script compiles the same file in a default build |
 | `ocaml_interop.h` | This repository: declares the functions above that ocaml-interop's Rust code calls |
 | `ocaml_interop_c.ml` | This repository: keeps the C objects in the link (see below) |
 
@@ -56,7 +62,8 @@ same package, so the program gets one copy of the C, compiled for its OCaml
 version.
 
 The library is linked with `-linkall`, and its module calls a C function that
-refers to Boxroot and to `ocaml_interop_runtime_started`. Without that, a
+refers to Boxroot, to `ocaml_interop_runtime_started` and to
+`ocaml_interop_thread_acquire`. Without that, a
 linker that reads static archives once, in order (GNU ld), could leave out the
 C, because only the Rust archive, which comes later on the command line, uses
 it. `-linkall` is recorded in the installed `.cma` and `.cmxa`, so programs
@@ -65,6 +72,75 @@ that use the installed library need no extra flags.
 When one program links several libraries that each ship such a Rust archive,
 each archive must first hide its copies of Rust std and ocaml-interop, and
 this library is the C they share. See `docs/multiple-rust-libraries.md`.
+
+## Thread registration
+
+A thread that OCaml did not create must be registered with the runtime before
+it enters OCaml, and should be unregistered before it exits. ocaml-interop
+registers a thread the first time it enters OCaml through
+`OCamlRuntime::with_domain_lock`, and releases it from a thread-local
+destructor when the thread exits.
+
+With several copies of ocaml-interop in one program, each copy has its own
+thread-local, but OCaml keeps no count: `caml_c_thread_register` returns 0
+for a thread that is already registered, and `caml_c_thread_unregister`
+detaches a thread whoever registered it. So if each copy registered threads
+itself, the first copy to release a thread at exit would detach it while the
+others still used it. Rust runs each copy's thread-local destructors as a
+batch, in an order that depends on the platform and on which copy the thread
+used first, so this cannot be avoided by ordering.
+
+`ocaml_interop_threads.c` is linked once per program, so it counts instead:
+
+- `ocaml_interop_thread_acquire` registers the calling thread on its first
+  acquire and remembers whether that call registered it (OCaml returned 1);
+  later acquires only count.
+- `ocaml_interop_thread_release` counts down, and on the last release
+  unregisters the thread if, and only if, the first acquire registered it.
+  Threads that OCaml created (the main thread, `Thread.create` threads,
+  domains' threads) or that other code registered are never unregistered.
+- Releasing more often than acquiring is a programmer error: the process
+  aborts with a message instead of corrupting the count. So does finding, at
+  the last release, that something else already unregistered the thread.
+- If the thread holds its domain lock at its last release, as when it ends
+  the process from inside OCaml, it is left registered, since unregistering
+  would wait for that lock.
+
+Each thread's count lives in a thread-specific data slot without a
+destructor (a pthread key, or a Win32 TLS index on Windows), which stays
+readable while Rust's thread-local destructors run at thread exit. C11
+`_Thread_local` storage is emulated on MinGW and may already be freed then.
+
+The file also has the core's global setup mutex (a pthread mutex, or a
+Win32 slim reader/writer lock on Windows; C11 `<threads.h>` is missing on
+macOS). It guards one-time setup, such as creating the slot above, and the
+program-wide count of threads the C has registered
+(`ocaml_interop_registered_thread_count`). Holding it is quick and never
+involves OCaml.
+
+Rules:
+
+- **Never call into OCaml, allocate an OCaml value, or take a domain lock
+  while holding the setup mutex.** Threads holding a domain lock take the
+  mutex, so waiting for a domain lock while holding it can deadlock.
+  Registration and unregistration, which take the domain lock, run outside
+  it. Rust does not take the mutex at all.
+- **Do not call into OCaml from a thread-local destructor.** The copy's own
+  registration guard may already have been dropped, and entering OCaml
+  through that copy then panics. Releasing a `BoxRoot` there is fine:
+  `boxroot_delete` needs neither the domain lock nor a registered thread.
+
+`caml_c_thread_register` also returns 0, registering nothing, when the
+`threads` library has not initialised systhreads, and a thread registered by
+nothing crashes when it enters OCaml. So this library depends on
+`threads.posix`, whose module forces its own linking and initialises
+systhreads before any module that depends on this library runs: every
+program that links it can register threads. In a default build, where
+ocaml-interop's build script compiles this C instead, the program must link
+`threads.posix` itself, as before.
+
+`c/test/test_threads.ml` tests this C on its own, and
+`testing/two-libraries` tests two copies of ocaml-interop sharing it.
 
 ## Rust declarations
 

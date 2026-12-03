@@ -149,6 +149,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not a block, such as an integer, now fails cleanly instead of reading a
   header that does not exist.
 
+- With several Rust libraries in one program, each with its own copy of
+  ocaml-interop, a thread that entered OCaml through more than one of them
+  was unregistered from OCaml by the first copy to clean up when it exited,
+  while the other copies' thread-local destructors could still use it. Every
+  copy now registers threads through a per-thread count in the shared C
+  (`ocaml_interop_thread_acquire` and `ocaml_interop_thread_release` in
+  `c/lib`): the first acquire registers the thread, and the last release
+  unregisters it, only if that first acquire registered it, so threads that
+  OCaml created are never unregistered. Releasing more often than acquiring
+  aborts with a message. The C also has a global mutex for one-time setup,
+  never held while calling OCaml. The `ocaml_interop_c` library now depends
+  on `threads.posix`, so that every program linking it can register threads,
+  and a program must use a `c/lib` from this release or later. See
+  c/README.md.
+
 - `OCamlRuntime::with_domain_lock` no longer deadlocks when the calling thread
   already holds the runtime lock, as inside an exported function, an
   `OCamlExecutor` job, or another `with_domain_lock`. It now panics with a
