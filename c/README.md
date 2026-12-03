@@ -217,6 +217,11 @@ It must be called from OCaml (any thread holding its domain's lock), and:
   initialised later, such as one loaded with Dynlink, fails its version
   check, which roots a value.
 
+Dropping is all that happens to most roots that outlive the teardown: those
+of the calls still on the stack, as in `testing/two-libraries/teardown.ml`,
+and those held in Rust thread-locals, which each thread drops when it exits,
+and the main thread possibly while the process exits, after the teardown.
+
 It is idempotent: once Boxroot is torn down, a call returns at once. The
 teardown is final, even if no root had been created yet. The OCaml runtime
 keeps running, so OCaml code, new domains and Rust code that roots nothing
