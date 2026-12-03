@@ -194,6 +194,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `_build/<profile>`. Dune writes to `_build/default` whatever the profile, so
   a non-default profile made the builder panic or read stale objects.
 
+### Changed
+
+- ocaml-interop reads and writes unboxed floats (boxed `float` payloads,
+  `floatarray` elements and all-float record fields) in Rust instead of
+  through `ocaml-sys`'s C helpers `caml_sys_double_val`,
+  `caml_sys_store_double_val`, `caml_sys_double_field` and
+  `caml_sys_store_double_field`. On every supported OCaml version the macros
+  those helpers wrap are plain 64-bit loads and stores, so no C is needed,
+  and the `ocaml_interop_c` dune library (c/lib) no longer defines them. A
+  program that links a `without-ocamlopt` archive and calls those helpers
+  itself must now provide them.
+
 ### Removed
 
 - All struct/enum mapping declarative macros. Use the derive macros instead.

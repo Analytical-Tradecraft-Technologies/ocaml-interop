@@ -3,7 +3,7 @@
 
 use core::{borrow::Borrow, str};
 
-use ocaml_sys::{caml_alloc_float_array, caml_sys_store_double_field};
+use ocaml_sys::caml_alloc_float_array;
 
 use crate::{
     internal::{caml_alloc, store_field},
@@ -13,6 +13,7 @@ use crate::{
     },
     mlvalues::{
         bigarray::{Array1, BigarrayElt},
+        double::store_double_flat_field,
         OCamlBytes, OCamlFloat, OCamlInt, OCamlInt32, OCamlInt64, OCamlList, RawOCaml, FALSE, NONE,
         TRUE,
     },
@@ -254,7 +255,7 @@ unsafe impl ToOCaml<OCamlFloatArray> for Vec<f64> {
         let result = unsafe { OCaml::new(cr, caml_alloc_float_array(self.len())) };
 
         for (i, elt) in self.iter().enumerate() {
-            unsafe { caml_sys_store_double_field(result.raw(), i, *elt) };
+            unsafe { store_double_flat_field(result.raw(), i, *elt) };
         }
 
         result
