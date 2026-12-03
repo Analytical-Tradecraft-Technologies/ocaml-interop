@@ -1,5 +1,6 @@
 //! Library A of the two-library test: the functions from
-//! `shared/library.rs`, named with the `two_libraries_a_` prefix.
+//! `shared/library.rs`, and those of `shared/threads.rs` in [`threads`], named
+//! with the `two_libraries_a_` prefix.
 
 include!("../../shared/library.rs");
 
@@ -12,12 +13,7 @@ two_libraries_exports! {
     boxroot_check: two_libraries_a_boxroot_check,
     threads_call_ocaml: two_libraries_a_threads_call_ocaml,
     on_thread: two_libraries_a_on_thread,
-    thread_step: two_libraries_a_thread_step,
-    other_thread_step: two_libraries_b_thread_step,
-    thread_exit_order: two_libraries_a_thread_exit_order,
-    exit_checks: two_libraries_a_exit_checks,
-    reenter: two_libraries_a_reenter,
-    registered_threads: two_libraries_a_registered_threads,
-    watchdog_start: two_libraries_a_watchdog_start,
-    watchdog_stop: two_libraries_a_watchdog_stop,
 }
+
+/// Library A's thread registration test functions.
+mod threads;
