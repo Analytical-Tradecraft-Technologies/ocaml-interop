@@ -1,4 +1,4 @@
-.PHONY: test test-examples test-c test-all
+.PHONY: test test-examples test-c test-all bindings
 
 test:
 	@echo "Running main crate tests..."
@@ -40,3 +40,8 @@ test-c:
 
 test-all: test test-examples test-c
 	@echo "All tests (crate and examples) completed."
+
+# Regenerates src/c_ffi/generated.rs from c/lib's headers. Needs the pinned
+# bindgen-cli and libclang; see c/README.md.
+bindings:
+	opam exec -- sh c/generate-bindings.sh

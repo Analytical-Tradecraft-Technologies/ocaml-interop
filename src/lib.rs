@@ -113,6 +113,7 @@
 //! - [ocaml-rs](https://github.com/zshipko/ocaml-rs), another OCaml<->Rust FFI library.
 
 mod boxroot;
+mod c_ffi;
 mod closure;
 mod conv;
 mod describe;
@@ -251,6 +252,7 @@ pub use ocaml_interop_derive::{export, FromOCaml, OCamlDescriber, ToOCaml};
 
 #[doc(hidden)]
 pub mod internal {
+    pub use crate::c_ffi::boxroot_teardown;
     pub use crate::closure::OCamlClosure;
     pub use crate::memory::{alloc_tuple, caml_alloc, store_field};
     pub use crate::mlvalues::tag;
@@ -258,7 +260,6 @@ pub mod internal {
     pub use crate::runtime::internal::{
         recover_runtime_handle, recover_runtime_handle_mut, ExportRuntime,
     };
-    pub use ocaml_boxroot_sys::boxroot_teardown;
     pub use ocaml_sys::caml_hash_variant;
     use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -287,7 +288,7 @@ pub mod internal {
     ) -> crate::OCaml<'a, T> {
         let block = ocaml_sys::caml_alloc_float_array(values.len());
         for (index, value) in values.iter().enumerate() {
-            ocaml_sys::caml_sys_store_double_field(block, index, *value);
+            crate::mlvalues::double::store_double_flat_field(block, index, *value);
         }
         crate::OCaml::new(cr, block)
     }
@@ -299,12 +300,16 @@ pub mod internal {
     ///
     /// `val` must be a `Double_array_tag` block with more than `index` fields.
     pub unsafe fn double_field(val: super::RawOCaml, index: usize) -> f64 {
-        ocaml_sys::caml_sys_double_field(val, index)
+        crate::mlvalues::double::double_flat_field(val, index)
     }
 
-    // To bypass ocaml_sys::caml_sys_double_val unsafe declaration
+    /// Reads a boxed OCaml `float`. Bytecode stubs that `#[export]`
+    /// generates use it for `f64` arguments, which the bytecode interpreter
+    /// passes boxed whatever their `[@unboxed]` attribute. It is not marked
+    /// `unsafe`, but it is sound only on a live OCaml `float` read with the
+    /// runtime lock held, which those stubs guarantee.
     pub fn float_val(val: super::RawOCaml) -> f64 {
-        unsafe { ocaml_sys::caml_sys_double_val(val) }
+        unsafe { crate::mlvalues::double::double_val(val) }
     }
 
     pub fn int32_val(val: super::RawOCaml) -> i32 {

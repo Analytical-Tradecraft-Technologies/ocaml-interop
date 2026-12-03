@@ -1,26 +1,24 @@
 // Copyright (c) Viable Systems and TezEdge Contributors
 // SPDX-License-Identifier: MIT
 
-use ocaml_boxroot_sys::boxroot_teardown;
 use std::{
     cell::UnsafeCell,
+    ffi::c_int,
     marker::PhantomData,
     ops::{Deref, DerefMut},
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use crate::{memory::OCamlRef, value::OCaml};
+use crate::{
+    c_ffi::{boxroot_teardown, caml_sys_get_domain_state, ocaml_interop_runtime_started},
+    memory::OCamlRef,
+    value::OCaml,
+};
 
 extern "C" {
     // Part of OCaml's public C API (`caml/signals.h`) in every OCaml 5
     // release; declared here because `ocaml-sys` does not bind it.
     fn caml_enter_blocking_section_no_pending();
-
-    // Defined in c/lib/ocaml_interop_runtime.c, which reads a runtime
-    // internal and so is compiled for the OCaml version that links the
-    // program: by this crate's build script, or with `without-ocamlopt` by the
-    // `ocaml_interop_c` dune library. Nonzero once the runtime has started.
-    fn ocaml_interop_runtime_started() -> std::os::raw::c_int;
 }
 
 /// Releases the runtime lock held by the calling thread without running
@@ -99,7 +97,7 @@ impl OCamlRuntime {
                 let arg0 = c"ocaml".as_ptr() as *const ocaml_sys::Char;
                 let args = [arg0, core::ptr::null()];
                 ocaml_sys::caml_startup(args.as_ptr());
-                ocaml_boxroot_sys::boxroot_setup();
+                crate::c_ffi::boxroot_setup();
                 release_runtime_lock();
             }
 
@@ -230,7 +228,7 @@ fn runtime_is_running() -> bool {
 /// `caml_sys_get_domain_state` must return the nullable state
 /// (`Caml_state_opt`) for this check; see c/lib/ocaml_sys_helpers.c.
 fn holds_runtime_lock() -> bool {
-    unsafe { !ocaml_sys::caml_sys_get_domain_state().is_null() }
+    unsafe { !caml_sys_get_domain_state().is_null() }
 }
 
 struct OCamlBlockingSection;
@@ -319,9 +317,13 @@ impl DerefMut for OCamlDomainLock {
 
 // Thread registration handling
 
+// These mirror the declarations in OCaml's `caml/threads.h`, which return a C
+// `int`: 1 when the call registered or detached the thread, 0 otherwise. The
+// return type must stay `c_int`. Reading the 32-bit result as a wider integer
+// reads bits the C side never set.
 extern "C" {
-    pub fn caml_c_thread_register() -> isize;
-    pub fn caml_c_thread_unregister() -> isize;
+    pub fn caml_c_thread_register() -> c_int;
+    pub fn caml_c_thread_unregister() -> c_int;
 }
 
 /// RAII guard for per-thread OCaml runtime registration.

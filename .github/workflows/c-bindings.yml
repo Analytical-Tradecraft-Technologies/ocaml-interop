@@ -1,0 +1,62 @@
+name: C bindings
+
+# Checks that src/c_ffi/generated.rs, the Rust declarations of the C in c/lib
+# that ocaml-interop calls, is what c/generate-bindings.sh generates from
+# c/lib's headers. C is linked by symbol name only, so a Rust declaration that
+# disagreed with the C would link and then corrupt memory. See c/README.md.
+#
+# bindgen-cli and libclang are pinned so that the output does not change
+# under the check. The libclang pin is a package of the Ubuntu release that
+# ubuntu-latest runs (26.04); when that image moves to a newer release, the
+# install step fails and the pin must move with it. The output does not
+# depend on the OCaml version, which is pinned only to have one set of
+# headers.
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+  # Runs the same checks on each merge queue entry before it lands.
+  merge_group:
+
+permissions:
+  contents: read
+
+env:
+  LIBCLANG_PACKAGE_VERSION: "1:21.1.8-6ubuntu1"
+  LIBCLANG_PATH: /usr/lib/llvm-21/lib
+
+jobs:
+  generated-bindings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup OCaml 5.5.1
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.5.1"
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: rustfmt
+      - name: Install libclang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends --allow-downgrades \
+            "libclang-21-dev=$LIBCLANG_PACKAGE_VERSION" \
+            "libclang1-21=$LIBCLANG_PACKAGE_VERSION" \
+            "libclang-common-21-dev=$LIBCLANG_PACKAGE_VERSION"
+      # The script names the version it needs, and refuses any other.
+      - name: Install bindgen-cli
+        run: |
+          version=$(sed -n 's/^BINDGEN_VERSION=//p' c/generate-bindings.sh)
+          cargo install --locked "bindgen-cli@$version"
+      - name: Regenerate the bindings
+        run: opam exec -- sh c/generate-bindings.sh
+      - name: Fail if the committed bindings differ
+        run: |
+          git diff --exit-code || {
+            echo "::error::src/c_ffi/generated.rs is out of date; run 'make bindings' (see c/README.md) and commit the result"
+            exit 1
+          }

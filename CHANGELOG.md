@@ -145,6 +145,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OCamlExecutor` job, or another `with_domain_lock`. It now panics with a
   message saying to use the `OCamlRuntime` handle already in scope.
 
+- ocaml-interop declared OCaml's `caml_c_thread_register` and
+  `caml_c_thread_unregister` as returning a pointer-sized integer, but they
+  return a C `int`. Reading the 32-bit result as 64 bits is undefined
+  behaviour: whether a thread counted as registered depended on register bits
+  the C side never set. Both now return `c_int`.
+
 - A function exported with `#[ocaml_interop::export]` can no longer keep its
   `OCamlRuntime` handle or its unrooted `OCaml` arguments past the call. The
   generated code gave the handle a `'static` lifetime, so safe code could store
@@ -200,6 +206,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DuneBuilder::with_profile` no longer reads objects from
   `_build/<profile>`. Dune writes to `_build/default` whatever the profile, so
   a non-default profile made the builder panic or read stale objects.
+
+### Changed
+
+- ocaml-interop reads and writes unboxed floats (boxed `float` payloads,
+  `floatarray` elements and all-float record fields) in Rust instead of
+  through `ocaml-sys`'s C helpers `caml_sys_double_val`,
+  `caml_sys_store_double_val`, `caml_sys_double_field` and
+  `caml_sys_store_double_field`. On every supported OCaml version the macros
+  those helpers wrap are plain 64-bit loads and stores, so no C is needed,
+  and the `ocaml_interop_c` dune library (c/lib) no longer defines them. A
+  program that links a `without-ocamlopt` archive and calls those helpers
+  itself must now provide them.
 
 ### Removed
 
