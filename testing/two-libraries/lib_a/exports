@@ -1,6 +1,7 @@
 # The symbols that stay global in library A's Rust archive: the functions
-# two_libraries_a.ml binds. scripts/hide-symbols.sh makes everything else
-# local, including Rust std and ocaml-interop.
+# two_libraries_a.ml binds, and two_libraries_a_thread_step, which the other
+# library's Rust calls. scripts/hide-symbols.sh makes everything else local,
+# including Rust std and ocaml-interop.
 two_libraries_a_install_panic_hook
 two_libraries_a_panic_count
 two_libraries_a_panic
@@ -8,4 +9,11 @@ two_libraries_a_catch_own_panic
 two_libraries_a_call_ocaml
 two_libraries_a_boxroot_check
 two_libraries_a_threads_call_ocaml
+two_libraries_a_thread_step
+two_libraries_a_thread_exit_order
+two_libraries_a_exit_checks
+two_libraries_a_reenter
+two_libraries_a_registered_threads
+two_libraries_a_watchdog_start
+two_libraries_a_watchdog_stop
 two_libraries_a_ocaml_interop_check

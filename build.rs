@@ -3,12 +3,17 @@
 
 const OCAML_INTEROP_NO_CAML_STARTUP: &str = "OCAML_INTEROP_NO_CAML_STARTUP";
 
-/// The C that ocaml-interop's Rust code calls to read OCaml runtime state
-/// that is only reachable through the runtime's internal headers.
-const RUNTIME_HELPERS_C: &str = "c/lib/ocaml_interop_runtime.c";
+/// The C of this repository that ocaml-interop's Rust code calls:
+/// `ocaml_interop_runtime.c` reads OCaml runtime state that is only reachable
+/// through the runtime's internal headers, and `ocaml_interop_threads.c`
+/// counts each thread's registrations with OCaml.
+const RUNTIME_HELPERS_C: [&str; 2] = [
+    "c/lib/ocaml_interop_runtime.c",
+    "c/lib/ocaml_interop_threads.c",
+];
 
-/// The header that declares [`RUNTIME_HELPERS_C`]'s functions, which that
-/// file includes.
+/// The header that declares [`RUNTIME_HELPERS_C`]'s functions, which those
+/// files include.
 const RUNTIME_HELPERS_H: &str = "c/lib/ocaml_interop.h";
 
 fn main() {
@@ -39,7 +44,9 @@ fn main() {
 /// Panics if `ocaml-sys` found no headers directory or the C does not
 /// compile, which fails the build: the Rust code needs this C at link time.
 fn compile_runtime_helpers() {
-    println!("cargo:rerun-if-changed={RUNTIME_HELPERS_C}");
+    for file in RUNTIME_HELPERS_C {
+        println!("cargo:rerun-if-changed={file}");
+    }
     println!("cargo:rerun-if-changed={RUNTIME_HELPERS_H}");
 
     let ocaml_where = ocaml_sys::PATH.trim();
@@ -51,6 +58,6 @@ fn compile_runtime_helpers() {
 
     cc::Build::new()
         .include(ocaml_where)
-        .file(RUNTIME_HELPERS_C)
+        .files(RUNTIME_HELPERS_C)
         .compile("ocaml-interop-runtime");
 }
