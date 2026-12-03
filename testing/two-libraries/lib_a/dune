@@ -1,6 +1,10 @@
 ; Library A of the two-library test (see ../dune). Its Rust crate is built
 ; as a staticlib without OCaml, then scripts/hide-symbols.sh makes every
 ; symbol local except the functions listed in `exports`.
+;
+; On Windows the OCaml compiler is MinGW, so the crate is built for Rust's
+; x86_64-pc-windows-gnu target, which must be installed
+; (`rustup target add x86_64-pc-windows-gnu`).
 
 (rule
  (enabled_if
@@ -20,10 +24,28 @@
     (run sh ../../../scripts/hide-symbols.sh target/debug/libtwo_libraries_a.a
       exports libtwo_libraries_a_rust.a)))))
 
+(rule
+ (enabled_if
+  (= %{os_type} Win32))
+ (targets libtwo_libraries_a_rust.a)
+ (deps
+  dune-Cargo.toml
+  exports
+  (source_tree src)
+  (source_tree ../shared)
+  ../../../scripts/hide-symbols.sh)
+ (action
+  (no-infer
+   (progn
+    (run cp dune-Cargo.toml Cargo.toml)
+    (run cargo build --color never --target x86_64-pc-windows-gnu)
+    (run cp target/x86_64-pc-windows-gnu/debug/libtwo_libraries_a.a
+      libtwo_libraries_a_rust.a)))))
+
 (library
  (name two_libraries_a)
  (modules two_libraries_a)
- (enabled_if
-  (<> %{os_type} Win32))
  (libraries ocaml_interop_c)
- (foreign_archives two_libraries_a_rust))
+ (foreign_archives two_libraries_a_rust)
+ (c_library_flags
+  (:include ../shared/native_libs.sexp)))
