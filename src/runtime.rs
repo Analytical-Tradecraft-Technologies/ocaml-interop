@@ -4,6 +4,7 @@
 use ocaml_boxroot_sys::boxroot_teardown;
 use std::{
     cell::UnsafeCell,
+    ffi::c_int,
     marker::PhantomData,
     ops::{Deref, DerefMut},
     sync::atomic::{AtomicBool, Ordering},
@@ -319,9 +320,13 @@ impl DerefMut for OCamlDomainLock {
 
 // Thread registration handling
 
+// These mirror the declarations in OCaml's `caml/threads.h`, which return a C
+// `int`: 1 when the call registered or detached the thread, 0 otherwise. The
+// return type must stay `c_int`. Reading the 32-bit result as a wider integer
+// reads bits the C side never set.
 extern "C" {
-    pub fn caml_c_thread_register() -> isize;
-    pub fn caml_c_thread_unregister() -> isize;
+    pub fn caml_c_thread_register() -> c_int;
+    pub fn caml_c_thread_unregister() -> c_int;
 }
 
 /// RAII guard for per-thread OCaml runtime registration.

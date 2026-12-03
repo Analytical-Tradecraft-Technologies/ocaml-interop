@@ -138,6 +138,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OCamlExecutor` job, or another `with_domain_lock`. It now panics with a
   message saying to use the `OCamlRuntime` handle already in scope.
 
+- ocaml-interop declared OCaml's `caml_c_thread_register` and
+  `caml_c_thread_unregister` as returning a pointer-sized integer, but they
+  return a C `int`. Reading the 32-bit result as 64 bits is undefined
+  behaviour: whether a thread counted as registered depended on register bits
+  the C side never set. Both now return `c_int`.
+
 - A function exported with `#[ocaml_interop::export]` can no longer keep its
   `OCamlRuntime` handle or its unrooted `OCaml` arguments past the call. The
   generated code gave the handle a `'static` lifetime, so safe code could store
