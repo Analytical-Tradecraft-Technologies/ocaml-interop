@@ -3,14 +3,16 @@
 
 use std::{
     cell::UnsafeCell,
-    ffi::c_int,
     marker::PhantomData,
     ops::{Deref, DerefMut},
     sync::atomic::{AtomicBool, Ordering},
 };
 
 use crate::{
-    c_ffi::{boxroot_teardown, caml_sys_get_domain_state, ocaml_interop_runtime_started},
+    c_ffi::{
+        boxroot_teardown, caml_sys_get_domain_state, ocaml_interop_runtime_started,
+        ocaml_interop_thread_acquire, ocaml_interop_thread_release,
+    },
     memory::OCamlRef,
     value::OCaml,
 };
@@ -196,10 +198,11 @@ static RUNTIME_SHUT_DOWN: AtomicBool = AtomicBool::new(false);
 
 /// Whether the OCaml runtime has started and not yet shut down.
 ///
-/// This must be checked before a thread registers with OCaml:
-/// `caml_c_thread_register` returns 0 both when the runtime is not running and
-/// when the thread is already registered, and entering a runtime that is not
-/// running dereferences null runtime state.
+/// This must be checked before a thread registers with OCaml
+/// ([`OCamlThreadRegistrationGuard`]): `caml_c_thread_register`, which
+/// `ocaml_interop_thread_acquire` calls, returns 0 both when the runtime is not
+/// running and when the thread is already registered, and entering a runtime
+/// that is not running dereferences null runtime state.
 ///
 /// Whether the runtime has started comes from the runtime's count of running
 /// domains, read by `ocaml_interop_runtime_started`: `caml_startup` starts the
@@ -317,39 +320,62 @@ impl DerefMut for OCamlDomainLock {
 
 // Thread registration handling
 
-// These mirror the declarations in OCaml's `caml/threads.h`, which return a C
-// `int`: 1 when the call registered or detached the thread, 0 otherwise. The
-// return type must stay `c_int`. Reading the 32-bit result as a wider integer
-// reads bits the C side never set.
-extern "C" {
-    pub fn caml_c_thread_register() -> c_int;
-    pub fn caml_c_thread_unregister() -> c_int;
-}
-
-/// RAII guard for per-thread OCaml runtime registration.
+/// RAII guard for this copy of ocaml-interop's registration of a thread with
+/// the OCaml runtime.
 ///
-/// This struct is instantiated once per thread (via the `thread_local!`
-/// `OCAML_THREAD`) to ensure that the OCaml runtime is registered
-/// before any FFI calls into OCaml. The `registered` field is set to `true`
-/// **only** if the initial call to `caml_c_thread_register()` returns `1`
-/// (indicating success). When the thread exits, the guard’s `Drop`
-/// implementation will call `caml_c_thread_unregister()` exactly once
-/// if and only if `registered` is `true`.
+/// One guard is created per thread, in the `thread_local!`
+/// [`OCAML_THREAD_REGISTRATION_GUARD`], the first time the thread enters
+/// OCaml through [`OCamlDomainLock`], and dropped by the thread's thread-local
+/// destructors when it exits. It holds one acquire of the thread in the
+/// registration count that `c/lib/ocaml_interop_threads.c` keeps for the
+/// whole program: creating it calls `ocaml_interop_thread_acquire`, and
+/// dropping it calls `ocaml_interop_thread_release`.
+///
+/// A program may link several Rust libraries, each with its own hidden copy
+/// of this crate and so its own guard on the same thread, but only one copy
+/// of that C. The C registers the thread on its first acquire, from any copy,
+/// and unregisters it on its last release, and only if it registered it. So
+/// the thread stays registered until every copy's guard has been dropped,
+/// whatever order their thread-local destructors run in, and threads that
+/// OCaml created are never unregistered. Calling `caml_c_thread_register` and
+/// `caml_c_thread_unregister` directly, as this guard used to, let the first
+/// copy to drop its guard detach a thread that another copy still used.
+///
+/// The guard is only created after [`OCamlRuntime::with_domain_lock`] has
+/// checked that the runtime is running and that the thread does not hold the
+/// runtime lock, which the C requires. It is dropped at thread exit, when the
+/// thread no longer holds the lock.
+///
+/// Thread-local destructors must not call into OCaml: this guard may already
+/// have been dropped, and then entering OCaml through this copy panics.
+/// Dropping a [`BoxRoot`](crate::BoxRoot) there is fine, because releasing a
+/// root needs neither the runtime lock nor a registered thread.
 struct OCamlThreadRegistrationGuard {
-    registered: bool,
+    _not_send_sync: PhantomData<*const ()>,
 }
 
 thread_local! {
+    /// This thread's [`OCamlThreadRegistrationGuard`], created by
+    /// [`OCamlThreadRegistrationGuard::ensure`].
     static OCAML_THREAD_REGISTRATION_GUARD: OCamlThreadRegistrationGuard = {
-        let ok = unsafe { caml_c_thread_register() } == 1;
-        OCamlThreadRegistrationGuard { registered: ok }
+        // SAFETY: only reached from `ensure`, whose callers have checked that
+        // the runtime is running and that this thread does not hold the
+        // runtime lock. The matching release is in `Drop`, on this thread.
+        unsafe { ocaml_interop_thread_acquire() };
+        OCamlThreadRegistrationGuard {
+            _not_send_sync: PhantomData,
+        }
     };
 }
 
 impl OCamlThreadRegistrationGuard {
-    /// **Call this at the start of any function that may touch the OCaml runtime.**
+    /// Makes sure this copy has acquired the calling thread's registration
+    /// with OCaml. **Call it before any code that may touch the OCaml
+    /// runtime from a thread that does not hold the runtime lock.**
     ///
-    /// After the first invocation in the thread it’s just a cheap TLS lookup.
+    /// The first call on a thread creates the guard; later calls are a
+    /// thread-local lookup. Panics if called from a thread-local destructor
+    /// after the guard has been dropped.
     #[inline(always)]
     pub fn ensure() {
         OCAML_THREAD_REGISTRATION_GUARD.with(|_| {});
@@ -358,11 +384,12 @@ impl OCamlThreadRegistrationGuard {
 
 impl Drop for OCamlThreadRegistrationGuard {
     fn drop(&mut self) {
-        if self.registered {
-            unsafe {
-                caml_c_thread_unregister();
-            }
-        }
+        // SAFETY: the guard holds exactly one acquire, taken on this thread
+        // (thread-locals are dropped on their own thread), and the thread
+        // does not hold the runtime lock at exit. If it does, because it is
+        // ending the process from inside OCaml, the C leaves it registered
+        // instead of waiting for that lock.
+        unsafe { ocaml_interop_thread_release() };
     }
 }
 
@@ -382,10 +409,32 @@ extern "C" fn ocaml_interop_teardown(_unit: crate::RawOCaml) -> crate::RawOCaml 
 #[doc(hidden)]
 pub mod internal {
     use super::{OCamlRuntime, TLS_RUNTIME};
+    use crate::c_ffi::{ocaml_interop_registered_thread_count, ocaml_interop_thread_acquire_count};
     use core::{
         marker::PhantomData,
         ops::{Deref, DerefMut},
     };
+    use std::ffi::c_int;
+
+    /// How many acquires of the calling thread's OCaml registration have not
+    /// been released yet, counted for every copy of ocaml-interop in the
+    /// program. Each copy holds one from the thread's first entry into OCaml
+    /// through it until the thread exits. For tests and diagnostics; safe to
+    /// call from any thread, with or without the runtime lock.
+    pub fn thread_acquire_count() -> c_int {
+        // SAFETY: only reads the calling thread's own state.
+        unsafe { ocaml_interop_thread_acquire_count() }
+    }
+
+    /// How many threads ocaml-interop has registered with OCaml and not yet
+    /// unregistered, in the whole program. Threads that OCaml created are not
+    /// counted. For tests and diagnostics; safe to call from any thread, with
+    /// or without the runtime lock (it briefly takes the C's setup mutex, which
+    /// is never held while waiting for the runtime lock).
+    pub fn registered_thread_count() -> c_int {
+        // SAFETY: only reads a counter under the C's own mutex.
+        unsafe { ocaml_interop_registered_thread_count() }
+    }
 
     /// The runtime handle of a function exported with `#[ocaml_interop::export]`.
     ///
