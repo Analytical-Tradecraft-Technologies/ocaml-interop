@@ -4,8 +4,9 @@
 ; c_library_flags.
 ;
 ; On Linux and macOS the OCaml compiler already links everything Rust std
-; needs. MinGW OCaml does not link the Windows libraries below; rustc 1.78
-; and later list these for x86_64-pc-windows-gnu.
+; needs. MinGW OCaml does not link the Windows libraries below, which rustc
+; lists for x86_64-pc-windows-gnu (checked with Rust 1.94 and 1.100); a newer
+; Rust that needs another one fails the Windows link until it is added.
 
 (rule
  (enabled_if

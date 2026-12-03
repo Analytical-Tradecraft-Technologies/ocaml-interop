@@ -25,10 +25,10 @@
 #   section. The final linker keeps only one copy of each COMDAT across all
 #   its inputs, so one surviving in two libraries ends up shared by both:
 #   on Linux, `DW.ref.rust_eh_personality` would, and the second library
-#   crashes on its first panic; on Windows, the `.refptr` pointer to
-#   ocaml-interop's thread-local runtime would;
-# - on Windows, the relocatable link or the hiding changed which symbols are
-#   undefined.
+#   crashes on its first panic; on Windows, `.refptr._tls_used` would (with
+#   Rust 1.94), and the program crashes at startup;
+# - on Windows, hiding changed which symbols are undefined, or `_tls_used`
+#   or a `.pdata` section was left renamed.
 #
 # Platforms:
 # - macOS: a relocatable link with ld64's -exported_symbols_list, which turns
@@ -48,10 +48,10 @@
 # The tools can be overridden with CC (macOS), LD, OBJCOPY and READELF
 # (Linux), OBJDUMP (Windows), NM and AR. On macOS, NM must be llvm-nm
 # (Xcode's nm is). On Windows each defaults to its `x86_64-w64-mingw32-`
-# name when that is on PATH, as under Cygwin, and to its plain name
-# otherwise, as under MSYS2. Each tool's output is written to a file before
-# it is read, so that a tool that fails stops the script instead of passing
-# an empty listing on.
+# name when that is on PATH, as with the Cygwin-hosted MinGW toolchain that
+# opam installs, and to its plain name otherwise. Each tool's output is
+# written to a file before it is read, so that a tool that fails stops the
+# script instead of passing an empty listing on.
 set -eu
 
 usage() {
@@ -203,7 +203,8 @@ case "$(uname -s)" in
     #   program crashed on its first panic.
     tls_alias=hide_symbols_sh_tls_used
     pdata_alias=.hspdata
-    if grep -q "^ *[0-9][0-9]* \\$pdata_alias" "$work/input.sections"; then
+    if awk -v alias="$pdata_alias" 'index($2, alias) == 1 { found = 1 }
+        END { exit !found }' "$work/input.sections"; then
       fail "$input already has $pdata_alias sections"
     fi
     awk -v alias="$pdata_alias" '$2 ~ /^\.pdata/ {
@@ -235,12 +236,15 @@ case "$(uname -s)" in
     "$nm" -u "$object" > "$work/undefined.linked"
     "$objcopy" --keep-global-symbols="$work/keep" "$object"
 
-    # The relocatable link keeps a few COMDAT sections, such as the
-    # `.refptr.NAME` pointers through which code reaches data, named after
-    # the symbol they point to. Both libraries' copies would have the same
-    # names, so each COMDAT section gets its flags back without the COMDAT
-    # one, from objdump's listing: `objdump -h -w` prints the name in the
-    # second field and the flags from the eighth, up to the COMDAT details.
+    # The relocatable link can keep a few COMDAT sections, such as the
+    # `.refptr.NAME` pointers through which code reaches data, keyed by the
+    # symbol they point to. Both libraries' copies would have the same key,
+    # so the final link would keep one and discard the other, which its
+    # library still uses: with Rust 1.94, the program crashed at startup
+    # reading `.refptr._tls_used`. So each COMDAT section gets its flags back
+    # without the COMDAT one, from objdump's listing: `objdump -h -w` prints
+    # the name in the second field and the flags from the eighth, up to the
+    # COMDAT details.
     "$objdump" -h -w "$object" > "$work/sections"
     awk '/LINK_ONCE/ {
       flags = ""

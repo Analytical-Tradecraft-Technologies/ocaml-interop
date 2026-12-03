@@ -16,9 +16,9 @@ permissions:
 
 defaults:
   run:
-    # Adds `-o pipefail` to GitHub's default `bash -e`. On Windows, `bash` is
-    # the Cygwin bash that setup-ocaml installs, so the test's rules find
-    # `sh`, `cp` and MinGW binutils.
+    # Adds `-o pipefail` to GitHub's default `bash -e`. On Windows this is
+    # the Cygwin bash that setup-ocaml installs, whose PATH gives the test's
+    # dune rules `sh`, `cp` and the MinGW binutils.
     shell: bash
 
 jobs:
@@ -44,11 +44,12 @@ jobs:
             rust-target: x86_64-pc-windows-gnu
     steps:
       - uses: actions/checkout@v4
-      # Before OCaml, so that on Windows rustup runs outside Cygwin.
+      # Rust first, so that on Windows rustup runs before setup-ocaml puts
+      # Cygwin on PATH.
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@v1
         with:
-          toolchain: 1.94.1
+          toolchain: stable
           targets: ${{ matrix.rust-target }}
       - name: Setup OCaml ${{ matrix.ocaml-version }}
         uses: ocaml/setup-ocaml@v3
@@ -57,16 +58,3 @@ jobs:
       - run: opam install dune alcotest
       - name: Build, hide symbols and run the two-library test
         run: opam exec -- dune build @testing/two-libraries/runtest
-      # TEMPORARY: run each test case on its own to see where it fails.
-      - name: Run the Windows test cases one by one
-        if: always() && runner.os == 'Windows'
-        run: |
-          cd _build/default/testing/two-libraries
-          for t in "separate Rust std 0" "separate Rust std 1" "separate Rust std 2" "shared runtime 0" "shared runtime 1"; do
-            set +e
-            ./two_libraries.exe test "${t% *}" "${t##* }" > out.txt 2>&1
-            status=$?
-            set -e
-            printf '== %s: exit %s\n' "$t" "$status"
-            tail -n 15 out.txt
-          done
