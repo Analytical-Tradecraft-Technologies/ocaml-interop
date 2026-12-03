@@ -254,11 +254,13 @@ case "$(uname -s)" in
       print "--set-section-flags=" $2 "=" flags
     }' "$work/sections" > "$work/decomdat"
     if [ -s "$work/decomdat" ]; then
-      echo "TEMPORARY: keeping COMDAT sections:" >&2
-      cat "$work/decomdat" >&2
+      "$objcopy" "@$work/decomdat" "$object"
     fi
 
     "$objdump" -h -w "$object" > "$work/sections"
+    if grep -q LINK_ONCE "$work/sections"; then
+      fail "COMDAT sections remain in the output"
+    fi
     if grep -Fq "$pdata_alias" "$work/sections"; then
       fail "$pdata_alias sections were not renamed back to .pdata"
     fi
