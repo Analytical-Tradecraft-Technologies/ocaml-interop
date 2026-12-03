@@ -220,3 +220,15 @@ external process_primitive_values :
   (int32 [@unboxed]) =
   "" "process_primitive_values"
 ```
+
+### 3.8 Exported Functions and the Version Check
+
+A library whose Rust is built with `default-features = false` and the
+`without-ocamlopt` feature shares its C with every other such library in the
+program, through the `ocaml-interop-c` core, and must check at startup that its
+copy of ocaml-interop works with that core (see Part 7, section 7.3). In such a
+build, every function exported with [`#[ocaml_interop::export]`](export)
+first checks that the library's check has passed, and panics if it has not:
+the panic is raised in OCaml as described in section 3.4, or aborts the program
+for `noalloc` and `no_panic_catch` functions. Builds with the default features
+do not check.

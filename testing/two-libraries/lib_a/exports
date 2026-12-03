@@ -16,3 +16,4 @@ two_libraries_a_reenter
 two_libraries_a_registered_threads
 two_libraries_a_watchdog_start
 two_libraries_a_watchdog_stop
+two_libraries_a_ocaml_interop_check

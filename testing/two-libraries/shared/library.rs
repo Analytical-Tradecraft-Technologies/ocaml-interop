@@ -31,6 +31,11 @@ macro_rules! two_libraries_exports {
         /// Panics seen by this library's hook since it was installed.
         static PANICS_SEEN: AtomicI64 = AtomicI64::new(0);
 
+        // The version check entry point, named after the crate
+        // (`two_libraries_a_ocaml_interop_check` for library A), which the
+        // library's OCaml module calls first.
+        ocaml_interop::version_check!();
+
         // The function `threads_call_ocaml` calls on each thread, registered
         // by the library's OCaml module. (`ocaml!` takes no doc comments.)
         ocaml! {

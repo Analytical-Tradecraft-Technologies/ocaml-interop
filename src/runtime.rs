@@ -453,12 +453,18 @@ pub mod internal {
     impl ExportRuntime {
         /// Returns the handle of the calling thread's OCaml runtime.
         ///
+        /// With the `without-ocamlopt` feature, it first panics if this copy
+        /// of ocaml-interop has not passed its version check, so that every
+        /// exported function refuses to run until it has (see
+        /// [`crate::abi`]).
+        ///
         /// # Safety
         ///
         /// The calling thread must hold the OCaml runtime lock for as long as
         /// the handle is used, as OCaml does while it runs an exported function.
         #[inline(always)]
         pub unsafe fn recover() -> Self {
+            crate::abi::assert_version_checked();
             ExportRuntime {
                 _not_send_sync: PhantomData,
             }

@@ -2,6 +2,14 @@
    ../shared/library.rs defines and src/lib.rs names. The Rust raises
    panics as Ocaml_interop_c.Rust_panic. *)
 
+(** Checks library B's copy of ocaml-interop against the shared core, and
+    stops the program if they are incompatible. It runs first: until it has
+    passed, every other function of library B's Rust panics. *)
+external ocaml_interop_check : unit -> unit
+  = "two_libraries_b_ocaml_interop_check"
+
+let () = ocaml_interop_check ()
+
 (** Makes library B's Rust panic hook count panics instead of printing them. *)
 external install_panic_hook : unit -> unit
   = "two_libraries_b_install_panic_hook"

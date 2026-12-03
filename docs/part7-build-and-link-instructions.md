@@ -275,3 +275,100 @@ With the above setup:
     d.  `ocaml-sys` will ensure the OCaml runtime and stdlib are linked.
     e.  Cargo will compile the Rust code and link everything together.
 2.  Run the executable: `target/debug/my_rust_app`.
+
+## 7.3 Rust Built Once, and the Version Check
+
+A library can build its Rust once per platform instead of once per OCaml
+version, by depending on `ocaml-interop` with `default-features = false` and
+the `without-ocamlopt` feature. The Rust archive then contains no C, and the
+program gets that C from the `ocaml-interop-c` dune library, compiled for its
+OCaml version (see `c/README.md`). Several such libraries can be linked into
+one program; each carries its own copy of ocaml-interop, possibly from a
+different release, and all of them share the one `ocaml-interop-c`, the core.
+
+Nothing at build or link time checks that a library's copy of ocaml-interop
+works with the core it ends up linked with, so each library checks when the
+program starts.
+
+### 7.3.1 Running the Check
+
+In the Rust crate, define the library's check entry point once, named after
+the library:
+
+```rust
+ocaml_interop::version_check!(my_rust_lib_crate);
+```
+
+This defines a C function `my_rust_lib_crate_ocaml_interop_check`.
+`ocaml_interop::version_check!();`, with no name, names it after the crate
+instead (with `-` replaced by `_`). The library's OCaml code binds it and
+calls it before anything else, at the top of the module that binds the Rust
+functions:
+
+```ocaml
+external ocaml_interop_check : unit -> unit = "my_rust_lib_crate_ocaml_interop_check"
+let () = ocaml_interop_check ()
+```
+
+The dune library lists `ocaml-interop-c` in its `libraries`, which makes the
+core initialise before the library's modules:
+
+```dune
+(library
+ (name my_rust_lib_crate)
+ (libraries ocaml-interop-c)
+ (foreign_archives my_rust_lib_crate))
+```
+
+The name must be unique among the libraries linked into one program, like the
+library's other entry points. When the library hides its Rust symbols with
+`scripts/hide-symbols.sh`, list the check entry point with the others.
+
+### 7.3.2 What Is Checked
+
+Each side has two versions:
+
+- a release version: ocaml-interop's crate version for the library, and the
+  release the core comes from;
+- an ABI version, `major.minor`, which changes only when the contract between
+  a copy of ocaml-interop and the core changes: a new minor version adds to
+  it, a new major version changes or removes part of it.
+
+Each side also states the oldest ABI version of the other side that it works
+with ([`abi::MIN_CORE_ABI`](crate::abi::MIN_CORE_ABI) for the library). An
+ABI version meets such a requirement when it has the same major version and
+at least the required minor version. The library first checks the core's ABI
+version against its requirement, then registers with the core, which checks
+the library's ABI version against its own. Either side can reject the other,
+and the check then raises `Failure`, which stops the program at startup:
+
+```text
+Fatal error: exception Failure("ocaml-interop version check failed for library my_rust_lib_crate: the library (ocaml-interop 0.13.0, ABI 2.0) needs core ABI 2.0 or a later 2.x; the core (ocaml-interop-c 0.12.0, ABI 1.0) needs library ABI 1.0 or a later 1.x; rejected by the library")
+```
+
+The fix is to build every library and the core from compatible releases: in
+this example, upgrade `ocaml-interop-c` to a release with ABI 2.x, or build
+the library against an older ocaml-interop.
+
+### 7.3.3 A Library That Never Runs the Check
+
+With the `without-ocamlopt` feature, every function exported with
+`#[ocaml_interop::export]` panics if it is called before its library's check
+has passed, which raises an exception in OCaml (or aborts the program, for
+`noalloc` and `no_panic_catch` functions). A library that forgot the check
+fails on its first call, instead of running against a core nobody checked. The
+cost is one atomic load per call.
+
+Builds with the default features bundle their own C and normally link no core,
+so they enforce nothing. They may still run the check, for example from OCaml
+code shared with a `without-ocamlopt` build; it then passes when no core is
+linked, and checks the core when one is.
+
+### 7.3.4 Stability
+
+The check's entry point name and type, the values the core registers for it
+(`"ocaml_interop.core.abi"`, `"ocaml_interop.core.register"` and
+`"ocaml_interop.core.libraries"`, documented in `c/lib/version_check.ml`), and
+its messages never change, so that copies of ocaml-interop from any release
+can check against cores from any other. `"ocaml_interop.core.libraries"` lists
+the libraries the core has accepted, for diagnostics.

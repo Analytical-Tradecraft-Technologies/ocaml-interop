@@ -43,6 +43,7 @@ this repository's own dune files also call it `ocaml_interop_c`:
 | `ocaml_interop_threads.c` | This repository: the per-thread registration count and the global setup mutex. ocaml-interop's build script compiles the same file in a default build |
 | `ocaml_interop.h` | This repository: declares the functions above that ocaml-interop's Rust code calls |
 | `ocaml_interop_c.ml` | This repository: keeps the C objects in the link, and defines the exception raised for Rust panics (see below) |
+| `version_check.ml` | This repository: the core's side of the version check with each library's Rust (see below) |
 
 ## Using it
 
@@ -54,8 +55,13 @@ this repository's own dune files also call it `ocaml_interop_c`:
    It is not in the opam repository, so pin it from this repository first:
    `opam pin add ocaml-interop-c git+https://github.com/Analytical-Tradecraft-Technologies/ocaml-interop.git`.
 3. In the dune library that links that archive, add `ocaml-interop-c` to
-   `libraries`. Nothing else is needed: the program only links this C, so no
-   header is installed, and the Rust archive declares the functions itself.
+   `libraries`. The program only links this C, so no header is installed, and
+   the Rust archive declares the functions itself.
+4. Run the version check from the library's OCaml code when its module is
+   initialised: `ocaml_interop::version_check!(my_library);` in the Rust crate
+   defines `my_library_ocaml_interop_check`, which the OCaml code binds with
+   `external` and calls before anything else. Until it has passed, the
+   library's exported functions panic.
 
 When several such libraries are linked into one program, each depends on the
 same package, so the program gets one copy of the C, compiled for its OCaml
@@ -155,6 +161,21 @@ ocaml-interop's build script compiles this C instead, the program must link
 
 `c/test/test_threads.ml` tests this C on its own, and
 `testing/two-libraries` tests two copies of ocaml-interop sharing it.
+
+## The version check
+
+Each library's Rust archive carries its own copy of ocaml-interop, from the
+release that library was built with, while the program links one copy of this
+library, the core. `version_check.ml` registers the core's versions and a
+registration function with `Callback.register`, under names that never
+change, and each library's Rust reads them at startup through the entry point
+above. Either side rejects the other if their ABI versions are incompatible,
+and the program then stops with a message naming the library and both sides'
+versions. The module is linked because the library is linked with
+`-linkall`, and it is initialised before every library that lists
+`ocaml-interop-c` in its `libraries`. See "Rust Built Once, and the Version
+Check" in `docs/part7-build-and-link-instructions.md`; the frozen values are
+listed at the top of `version_check.ml`.
 
 ## Rust declarations
 

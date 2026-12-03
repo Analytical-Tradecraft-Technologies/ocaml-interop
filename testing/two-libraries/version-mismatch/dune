@@ -1,0 +1,44 @@
+; The version check rejecting incompatible versions, end to end: one Rust
+; crate built as a library would ship it (`without-ocamlopt`), whose checks
+; advertise made-up versions to the real core in ocaml_interop_c. It is the
+; only Rust in its programs, so its symbols need no hiding. Skipped on
+; Windows, like the rest of the two-library test.
+
+(rule
+ (enabled_if
+  (<> %{os_type} Win32))
+ (targets libversion_mismatch_rust.a)
+ (deps
+  dune-Cargo.toml
+  (source_tree src))
+ (action
+  (no-infer
+   (progn
+    (run cp dune-Cargo.toml Cargo.toml)
+    (run cargo build --color never)
+    (run cp target/debug/libversion_mismatch.a libversion_mismatch_rust.a)))))
+
+(library
+ (name version_mismatch)
+ (modules version_mismatch)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (libraries ocaml_interop_c)
+ (foreign_archives version_mismatch_rust))
+
+(executables
+ (names test_version_mismatch startup_failure)
+ (modules test_version_mismatch startup_failure)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (libraries alcotest version_mismatch threads.posix))
+
+; The test runs startup_failure.exe itself, to see it stop.
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (deps startup_failure.exe)
+ (action
+  (run ./test_version_mismatch.exe)))
