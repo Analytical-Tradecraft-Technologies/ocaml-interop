@@ -23,6 +23,12 @@ exception RustPanic of string
 
 let () = Callback.register_exception "rust_panic_exn" (RustPanic "")
 
+(* Checks the Rust library's copy of ocaml-interop against the shared core,
+   before any other call into it; see ocaml_interop::version_check!. *)
+external ocaml_interop_check : unit -> unit = "callable_rust_ocaml_interop_check"
+
+let () = ocaml_interop_check ()
+
 module Rust = struct
   external tests_teardown : unit -> unit = "ocaml_interop_teardown"
   external twice : int -> int = "rust_twice"

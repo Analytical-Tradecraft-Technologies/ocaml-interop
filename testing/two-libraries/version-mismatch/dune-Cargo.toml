@@ -1,0 +1,20 @@
+# The Rust crate of the version-mismatch test, built by the rule in ./dune from
+# inside _build, where the path to ocaml-interop differs from the source tree;
+# so it is copied to Cargo.toml there, and there is no Cargo.toml here. The
+# empty [workspace] keeps it out of the repository's Cargo workspace.
+
+[package]
+name = "version_mismatch"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+# Built as a library would ship it, so the version check needs the core and
+# exported functions refuse to run until the check has passed.
+ocaml-interop = { path = "../../../../..", default-features = false, features = ["without-ocamlopt", "no-caml-startup"] }
+
+[workspace]

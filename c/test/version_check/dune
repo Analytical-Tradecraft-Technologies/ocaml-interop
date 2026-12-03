@@ -1,0 +1,15 @@
+; Tests the core's side of the version check (c/lib/version_check.ml): its
+; decisions with made-up versions, and the frozen values it registers, read
+; the way a Rust copy of ocaml-interop reads them, through caml_named_value.
+
+(executable
+ (name test_version_check)
+ (libraries ocaml_interop_c)
+ (foreign_stubs
+  (language c)
+  (names named_value_stubs)))
+
+(rule
+ (alias runtest)
+ (action
+  (run ./test_version_check.exe)))

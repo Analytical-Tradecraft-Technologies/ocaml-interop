@@ -28,6 +28,7 @@ Function Interface (FFI) calls and progressing to more advanced concepts.
   - 3.5 Bytecode Function Generation
   - 3.6 The `noalloc` Attribute
   - 3.7 Direct Primitive Type Mapping
+  - 3.8 Exported Functions and the Version Check
 - [Part 4: Invoking OCaml Functions from Rust](user_guides::part4_invoking_ocaml_functions_from_rust)
   - 4.1 The `ocaml!` Macro
   - 4.2 Passing Arguments to OCaml
@@ -49,6 +50,7 @@ Function Interface (FFI) calls and progressing to more advanced concepts.
 - [Part 7: Build and Link Instructions](user_guides::part7_build_and_link_instructions)
   - 7.1 OCaml Programs Calling Rust Code
   - 7.2 Rust Programs Calling OCaml Code
+  - 7.3 Rust Built Once, and the Version Check
 
 ### References and Further Reading
 

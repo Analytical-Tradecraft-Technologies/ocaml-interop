@@ -4,6 +4,11 @@
    exercised. Each primitive argument reaches the stub as an OCaml value,
    boxed or tagged, whatever its [@unboxed] or [@untagged] attribute. *)
 
+(* The version check, run first, through its bytecode calling convention. *)
+external ocaml_interop_check : unit -> unit = "callable_rust_ocaml_interop_check"
+
+let () = ocaml_interop_check ()
+
 external negate : (int64[@unboxed]) -> (int64[@unboxed])
   = "rust_bytecode_negate_byte" "rust_bytecode_negate"
 

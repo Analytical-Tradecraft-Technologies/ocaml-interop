@@ -8,3 +8,4 @@ two_libraries_a_catch_own_panic
 two_libraries_a_call_ocaml
 two_libraries_a_boxroot_check
 two_libraries_a_threads_call_ocaml
+two_libraries_a_ocaml_interop_check

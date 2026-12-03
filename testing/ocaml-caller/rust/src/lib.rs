@@ -880,3 +880,10 @@ pub fn rust_bytecode_sum5(
 ) -> isize {
     a + b + c + d + e
 }
+
+// The version check that ocaml_rust_caller.ml and bytecode_stubs.ml run
+// first. The default build bundles its own C and links no core, so the check
+// passes without one; the build-once CI job links the core
+// (testing/prebuilt-caller) and builds with `without-ocamlopt`, where the
+// check is required and compares this copy with the core.
+ocaml_interop::version_check!(callable_rust);

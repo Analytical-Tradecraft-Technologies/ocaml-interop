@@ -112,6 +112,7 @@
 //! - [caml-oxide](https://github.com/stedolan/caml-oxide), the code from that paper.
 //! - [ocaml-rs](https://github.com/zshipko/ocaml-rs), another OCaml<->Rust FFI library.
 
+pub mod abi;
 mod boxroot;
 mod c_ffi;
 mod closure;
@@ -252,6 +253,7 @@ pub use ocaml_interop_derive::{export, FromOCaml, OCamlDescriber, ToOCaml};
 
 #[doc(hidden)]
 pub mod internal {
+    pub use crate::abi::{run_version_check, LibraryVersions, THIS_LIBRARY};
     pub use crate::c_ffi::boxroot_teardown;
     pub use crate::closure::OCamlClosure;
     pub use crate::memory::{alloc_tuple, caml_alloc, store_field};

@@ -14,6 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     * Functions cannot be `async`.
     * Functions cannot have generic parameters.
     * Functions cannot be variadic.
+- A version check between each library's copy of ocaml-interop and the shared
+  `ocaml-interop-c` core, run when the program starts. Each side advertises
+  an ABI version (1.0 for now) and the oldest ABI version of the other side it
+  accepts, and either side stops the program with a message naming the
+  library and both sides' versions when they are incompatible. A library
+  defines its entry point with `ocaml_interop::version_check!(my_library)`
+  (or `version_check!()`, named after its crate) and calls
+  `my_library_ocaml_interop_check` from its OCaml module's
+  initialisation; the core registers its side from the new
+  `c/lib/version_check.ml`. With the `without-ocamlopt` feature, exported
+  functions panic until their library's check has passed, so a library built
+  that way must now run the check. Its entry point, the values the core
+  registers and its messages are frozen. See section 7.3 of the user guides.
 - `ocaml-interop-inspect` crate to inspect runtime OCaml values.
 - The `ocaml-interop-c` opam package, which installs the `c/lib` dune library
   under that findlib name. Several OCaml libraries whose Rust is built once
