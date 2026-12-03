@@ -67,6 +67,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   string content that is not ASCII. It cut the shown content at byte 50,
   which can fall inside a character.
 
+- `ocaml-interop-inspect` reports an OCaml string's real length and content.
+  It reported the block's size in bytes as the length (8 for `""`) and a
+  placeholder as the content. Bytes that are not UTF-8 are replaced in the
+  content, and the compact view no longer cuts a character in half.
+
 - `OCamlRuntimeStartupGuard` no longer implements `Deref`/`DerefMut` to
   `OCamlRuntime`. `OCamlRuntime::init` releases the runtime lock before
   returning the guard, so using the guard as a runtime handle ran OCaml code
