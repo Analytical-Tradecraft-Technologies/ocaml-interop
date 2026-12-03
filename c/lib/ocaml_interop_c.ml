@@ -1,7 +1,8 @@
 (* The C that ocaml-interop's Rust code expects to find at the final link when
    it is built with `default-features = false` and the `without-ocamlopt`
    feature: Boxroot, the helpers that the `ocaml-sys` crate declares, and
-   ocaml-interop's own runtime helper.
+   ocaml-interop's own runtime helpers; and the program-wide teardown of
+   that Boxroot, which OCaml programs call as [teardown].
    That C reads OCaml's headers, so it is compiled here, by dune, for whichever
    OCaml version builds the program, while the Rust archive can be built once.
    See c/README.md. *)
@@ -22,6 +23,30 @@
 exception Rust_panic of string
 
 let () = Callback.register_exception "ocaml_interop.rust_panic" (Rust_panic "")
+
+(** [teardown ()] tears down the Boxroot that every Rust library in the
+    program shares, freeing the memory that holds Rust's roots of OCaml
+    values. Optional: the system reclaims that memory when the process exits,
+    so it is only worth calling to keep a leak checker quiet. Nothing calls
+    it automatically, because at exit other domains and threads may still be
+    using Boxroot.
+
+    Call it once Boxroot is no longer needed, from any thread that holds its
+    domain's lock (any OCaml code does), when:
+    - no other domain is running (join them first);
+    - no thread that a Rust library registered with OCaml is still
+      registered, other than the calling one (stop such threads, like a
+      library's worker threads, first); and
+    - no other thread of this domain is using a Rust [BoxRoot].
+    It raises [Invalid_argument] if either of the first two does not hold.
+    Afterwards no thread may create or read a [BoxRoot] (creating one
+    panics, raising {!Rust_panic}), though one may still be dropped, so a
+    library initialised later fails its version check. The OCaml runtime
+    keeps running.
+
+    Idempotent: once Boxroot is torn down, it returns at once. See "Teardown"
+    in c/README.md. *)
+external teardown : unit -> unit = "ocaml_interop_c_teardown"
 
 external link : unit -> unit = "ocaml_interop_c_link"
 

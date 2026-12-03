@@ -31,7 +31,11 @@ external ocaml_interop_check : unit -> unit = "callable_rust_ocaml_interop_check
 let () = ocaml_interop_check ()
 
 module Rust = struct
-  external tests_teardown : unit -> unit = "ocaml_interop_teardown"
+  (* Tears down the Boxroot that the program's Rust shares. It is C that every
+     program using ocaml-interop links: ocaml-interop's build script compiles
+     it into the Rust archive in this default build, and the build-once job
+     links it from ocaml-interop-c, where it is also Ocaml_interop_c.teardown. *)
+  external teardown : unit -> unit = "ocaml_interop_c_teardown"
   external twice : int -> int = "rust_twice"
   external twice_boxed_i64 : int64 -> int64 = "rust_twice_boxed_i64"
   external twice_boxed_i32 : int32 -> int32 = "rust_twice_boxed_i32"
@@ -540,9 +544,26 @@ let test_regular_section () =
   in
   Alcotest.check testable "Acquires the runtime lock" () ()
 
+(* Tears Boxroot down once every test has run: twice, to check that the
+   second call does nothing, and then checks that Rust can no longer root a
+   value. Passing a closure to Rust roots it, which now panics, rather than
+   taking a slot from a pool the teardown freed. The program exits next;
+   with OCAMLRUNPARAM=c (see ./dune) the runtime first shuts down, which runs
+   Boxroot's domain termination hook after the teardown. *)
+let teardown_boxroot () =
+  Rust.teardown ();
+  Rust.teardown ();
+  match Rust.call_ocaml_closure succ with
+  | _ -> failwith "Rust rooted a value after Boxroot was torn down"
+  | exception Rust_panic message
+    when Base.String.is_substring message ~substring:"torn down" ->
+      ()
+
 let () =
   let open Alcotest in
-  run "Tests"
+  (* ~and_exit:false so that teardown_boxroot runs after the tests; a failed
+     test then raises instead of exiting. *)
+  run ~and_exit:false "Tests"
     [
       ( "basic",
         [
@@ -601,4 +622,4 @@ let () =
             test_dynbox_borrowed_from_two_domains;
         ] );
     ];
-  Rust.tests_teardown ()
+  teardown_boxroot ()

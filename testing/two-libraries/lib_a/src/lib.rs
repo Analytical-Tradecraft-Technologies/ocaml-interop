@@ -1,6 +1,7 @@
 //! Library A of the two-library test: the functions from
 //! `shared/library.rs`, and those of `shared/threads.rs` in [`threads`], named
-//! with the `two_libraries_a_` prefix.
+//! with the `two_libraries_a_` prefix; and, in [`teardown`], functions that
+//! only library A has.
 
 include!("../../shared/library.rs");
 
@@ -17,3 +18,6 @@ two_libraries_exports! {
 
 /// Library A's thread registration test functions.
 mod threads;
+
+/// Library A's functions for the Boxroot teardown test.
+mod teardown;

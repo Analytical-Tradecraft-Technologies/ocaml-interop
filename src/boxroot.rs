@@ -7,6 +7,7 @@ use crate::{
     c_ffi::{
         boxroot, boxroot_create, boxroot_delete, boxroot_error_string, boxroot_modify,
         boxroot_status, boxroot_status_code, bxr_private, value, BOXROOT_RUNNING,
+        BOXROOT_TORE_DOWN,
     },
     memory::OCamlCell,
     OCaml, OCamlRef, OCamlRuntime,
@@ -26,21 +27,50 @@ fn boxroot_fail() -> ! {
 }
 
 /// Whether Boxroot is set up and not yet torn down.
+fn boxroot_running() -> bool {
+    boxroot_status_is(BOXROOT_RUNNING)
+}
+
+/// Whether Boxroot has been torn down, which is final for the process: by
+/// `Ocaml_interop_c.teardown` (c/lib/ocaml_interop_teardown.c) in a program
+/// whose main function is OCaml, or when an [`OCamlRuntimeStartupGuard`]
+/// shuts the runtime down.
+///
+/// [`OCamlRuntimeStartupGuard`]: crate::OCamlRuntimeStartupGuard
+fn boxroot_torn_down() -> bool {
+    boxroot_status_is(BOXROOT_TORE_DOWN)
+}
+
+/// Whether Boxroot's status is `code`.
 ///
 /// `boxroot_status` returns one of Boxroot's status codes as an `int`, while
 /// bindgen gives the codes their enum's unsigned type, so the status is
 /// converted before comparing. A negative status is not a code, and so not
-/// `BOXROOT_RUNNING`.
-fn boxroot_running() -> bool {
+/// `code`.
+fn boxroot_status_is(code: boxroot_status_code) -> bool {
     // SAFETY: boxroot_status only loads Boxroot's status atomically, and may
     // be called at any time, from any thread.
     let status = unsafe { boxroot_status() };
-    boxroot_status_code::try_from(status) == Ok(BOXROOT_RUNNING)
+    boxroot_status_code::try_from(status) == Ok(code)
 }
 
 impl<T> BoxRoot<T> {
     /// Creates a new root from an [`OCaml`]`<T>` value.
+    ///
+    /// # Panics
+    ///
+    /// Panics if Boxroot cannot allocate the root, or if Boxroot has been
+    /// torn down. After a teardown, Boxroot's inline allocation path would
+    /// take a slot from a freed pool on a thread that had used Boxroot
+    /// before, so the status is checked first.
     pub fn new(val: OCaml<T>) -> BoxRoot<T> {
+        if boxroot_torn_down() {
+            panic!(
+                "BoxRoot::new called after Boxroot was torn down (by \
+                 Ocaml_interop_c.teardown, or by dropping the \
+                 OCamlRuntimeStartupGuard); no root can be created after that"
+            );
+        }
         if let Some(boxroot) = NonNull::new(unsafe { boxroot_create(val.raw) }) {
             BoxRoot {
                 boxroot,

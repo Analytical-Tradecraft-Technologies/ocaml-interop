@@ -26,7 +26,8 @@
    platform
    ocaml_sys_helpers
    ocaml_interop_runtime
-   ocaml_interop_threads)))
+   ocaml_interop_threads
+   ocaml_interop_teardown)))
 
 ; The installed objects include Boxroot, whose MIT licence asks for its notice
 ; to be distributed with it. dune already installs the repository's LICENSE.
