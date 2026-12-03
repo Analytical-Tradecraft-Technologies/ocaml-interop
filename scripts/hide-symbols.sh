@@ -36,8 +36,10 @@
 #   unlisted symbols local and drop the section groups.
 # - Windows (MinGW, x86_64 COFF): the same with MinGW binutils, which a
 #   MinGW OCaml installs; COFF has no section groups, so objcopy clears the
-#   COMDAT flag of each section left with one instead. Two workarounds for
-#   GNU ld are needed, both explained below.
+#   COMDAT flag of each section left with one instead. GNU ld's relocatable
+#   PE link needs two more steps, explained below: `_tls_used` is renamed
+#   around it, and the sections it no longer marks as left out of programs
+#   are removed.
 #
 # The tools can be overridden with CC (macOS), LD, OBJCOPY and READELF
 # (Linux), OBJDUMP (Windows), NM and AR. On macOS, NM must be llvm-nm
@@ -135,6 +137,20 @@ case "$(uname -s)" in
     "$objcopy" --redefine-sym "_tls_used=$tls_alias" "$archive"
     "$ld" -r -o "$object" --whole-archive "$archive"
     "$objcopy" --redefine-sym "$tls_alias=_tls_used" "$object"
+
+    # The relocatable link drops the flag that tells the linker to leave a
+    # section out of the program (IMAGE_SCN_LNK_REMOVE, objdump's EXCLUDE),
+    # so the final link would place those sections in the program; the LLVM
+    # bitcode in `.llvmbc` fails it with "section below image base". Such
+    # sections never belong in a program, so they are removed, except
+    # `.drectve`: it holds linker directives, and PE links recognise it by
+    # name.
+    "$objdump" -h -w "$archive" > "$work/input.sections"
+    awk '/EXCLUDE/ && $2 != ".drectve" { print "--remove-section=" $2 }' \
+      "$work/input.sections" | LC_ALL=C sort -u > "$work/excluded"
+    if [ -s "$work/excluded" ]; then
+      "$objcopy" "@$work/excluded" "$object"
+    fi
 
     "$nm" -u "$object" > "$work/undefined.linked"
     "$objcopy" --keep-global-symbols="$work/keep" "$object"

@@ -63,4 +63,5 @@ jobs:
         if: always() && runner.os == 'Windows'
         run: |
           exe=_build/default/testing/two-libraries/two_libraries.exe
-          x86_64-w64-mingw32-objdump -p "$exe" | sed -n '/The Import Tables/,/^$/p;/DLL Name/,/^$/p' | head -150
+          x86_64-w64-mingw32-objdump -h "$exe" | grep -E '^ *[0-9]+ ' || true
+          x86_64-w64-mingw32-objdump -p "$exe" | grep -E 'DLL Name|ProcessPrng|WaitOnAddress|WakeByAddress' || true
