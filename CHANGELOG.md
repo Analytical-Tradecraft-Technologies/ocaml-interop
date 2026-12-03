@@ -171,6 +171,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   case's tag hash to a variable named after the case, which may not shadow
   the prelude's variants.
 
+- `DuneBuilder::with_profile` no longer reads objects from
+  `_build/<profile>`. Dune writes to `_build/default` whatever the profile, so
+  a non-default profile made the builder panic or read stale objects.
+
 ### Removed
 
 - All struct/enum mapping declarative macros. Use the derive macros instead.
