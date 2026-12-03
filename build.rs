@@ -21,50 +21,31 @@ fn main() {
     }
 }
 
-/// Compiles [`RUNTIME_HELPERS_C`] against the headers of the OCaml compiler
-/// that `ocaml-sys` and `ocaml-boxroot-sys` also build against, found the same
-/// way they find it: `OCAML_WHERE_PATH` if set, otherwise `ocamlopt -where`
-/// (`OCAMLOPT` names a different `ocamlopt`).
+/// Compiles [`RUNTIME_HELPERS_C`] against the OCaml headers in
+/// `ocaml_sys::PATH`: the directory that `ocaml-sys`'s build script found
+/// (from `OCAML_WHERE_PATH`, or `ocamlopt -where`) and compiled its own C
+/// against. Taking it from there runs no program here, and keeps both pieces
+/// of C on one OCaml version.
+///
+/// This script reruns when that directory changes, because the constant is
+/// part of the `ocaml-sys` build dependency, which then rebuilds this script.
 ///
 /// # Panics
 ///
-/// Panics if no OCaml compiler can be found or the C does not compile, which
-/// fails the build: the Rust code needs this C at link time.
+/// Panics if `ocaml-sys` found no headers directory or the C does not
+/// compile, which fails the build: the Rust code needs this C at link time.
 fn compile_runtime_helpers() {
     println!("cargo:rerun-if-changed={RUNTIME_HELPERS_C}");
-    println!("cargo:rerun-if-env-changed=OCAML_WHERE_PATH");
-    println!("cargo:rerun-if-env-changed=OCAMLOPT");
-    // An opam switch change can change which ocamlopt is on PATH.
-    println!("cargo:rerun-if-env-changed=OPAM_SWITCH_PREFIX");
 
-    let ocaml_where = match std::env::var("OCAML_WHERE_PATH") {
-        Ok(path) => path,
-        Err(_) => {
-            let ocamlopt = std::env::var("OCAMLOPT").unwrap_or_else(|_| "ocamlopt".to_owned());
-            let output = std::process::Command::new(&ocamlopt)
-                .arg("-where")
-                .output()
-                .unwrap_or_else(|error| {
-                    panic!(
-                        "running `{ocamlopt} -where` to find OCaml's C headers failed: \
-                         {error}; install OCaml, set OCAML_WHERE_PATH, or build with \
-                         the `without-ocamlopt` feature"
-                    )
-                });
-            assert!(
-                output.status.success(),
-                "`{ocamlopt} -where` failed: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            String::from_utf8(output.stdout)
-                .expect("`ocamlopt -where` printed a path that is not UTF-8")
-                .trim()
-                .to_owned()
-        }
-    };
+    let ocaml_where = ocaml_sys::PATH.trim();
+    assert!(
+        !ocaml_where.is_empty(),
+        "ocaml-sys found no OCaml headers directory; install OCaml, set \
+         OCAML_WHERE_PATH, or build with the `without-ocamlopt` feature"
+    );
 
     cc::Build::new()
-        .include(&ocaml_where)
+        .include(ocaml_where)
         .file(RUNTIME_HELPERS_C)
         .compile("ocaml-interop-runtime");
 }

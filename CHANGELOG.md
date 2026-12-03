@@ -35,7 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with every OCaml version if a later release renamed or changed it. A C
   helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
   OCaml version that links the program: by this crate's build script in a
-  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  default build, against the headers `ocaml-sys` found (the script now has
+  `cc` and `ocaml-sys` as build dependencies), and by the `ocaml_interop_c`
   dune library (c/lib) with `without-ocamlopt`. A program that links such an
   archive must use a `c/lib` from this release or later.
 
@@ -231,7 +232,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with every OCaml version if a later release renamed or changed it. A C
   helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
   OCaml version that links the program: by this crate's build script in a
-  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  default build, against the headers `ocaml-sys` found (the script now has
+  `cc` and `ocaml-sys` as build dependencies), and by the `ocaml_interop_c`
   dune library (c/lib) with `without-ocamlopt`. A program that links such an
   archive must use a `c/lib` from this release or later.
 
@@ -248,7 +250,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with every OCaml version if a later release renamed or changed it. A C
   helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
   OCaml version that links the program: by this crate's build script in a
-  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  default build, against the headers `ocaml-sys` found (the script now has
+  `cc` and `ocaml-sys` as build dependencies), and by the `ocaml_interop_c`
   dune library (c/lib) with `without-ocamlopt`. A program that links such an
   archive must use a `c/lib` from this release or later.
 
@@ -307,7 +310,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with every OCaml version if a later release renamed or changed it. A C
   helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
   OCaml version that links the program: by this crate's build script in a
-  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  default build, against the headers `ocaml-sys` found (the script now has
+  `cc` and `ocaml-sys` as build dependencies), and by the `ocaml_interop_c`
   dune library (c/lib) with `without-ocamlopt`. A program that links such an
   archive must use a `c/lib` from this release or later.
 
@@ -324,7 +328,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with every OCaml version if a later release renamed or changed it. A C
   helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
   OCaml version that links the program: by this crate's build script in a
-  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  default build, against the headers `ocaml-sys` found (the script now has
+  `cc` and `ocaml-sys` as build dependencies), and by the `ocaml_interop_c`
   dune library (c/lib) with `without-ocamlopt`. A program that links such an
   archive must use a `c/lib` from this release or later.
 
@@ -350,7 +355,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with every OCaml version if a later release renamed or changed it. A C
   helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
   OCaml version that links the program: by this crate's build script in a
-  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  default build, against the headers `ocaml-sys` found (the script now has
+  `cc` and `ocaml-sys` as build dependencies), and by the `ocaml_interop_c`
   dune library (c/lib) with `without-ocamlopt`. A program that links such an
   archive must use a `c/lib` from this release or later.
 
@@ -377,7 +383,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with every OCaml version if a later release renamed or changed it. A C
   helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
   OCaml version that links the program: by this crate's build script in a
-  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  default build, against the headers `ocaml-sys` found (the script now has
+  `cc` and `ocaml-sys` as build dependencies), and by the `ocaml_interop_c`
   dune library (c/lib) with `without-ocamlopt`. A program that links such an
   archive must use a `c/lib` from this release or later.
 
@@ -416,7 +423,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with every OCaml version if a later release renamed or changed it. A C
   helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
   OCaml version that links the program: by this crate's build script in a
-  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  default build, against the headers `ocaml-sys` found (the script now has
+  `cc` and `ocaml-sys` as build dependencies), and by the `ocaml_interop_c`
   dune library (c/lib) with `without-ocamlopt`. A program that links such an
   archive must use a `c/lib` from this release or later.
 
@@ -555,7 +563,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with every OCaml version if a later release renamed or changed it. A C
   helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
   OCaml version that links the program: by this crate's build script in a
-  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  default build, against the headers `ocaml-sys` found (the script now has
+  `cc` and `ocaml-sys` as build dependencies), and by the `ocaml_interop_c`
   dune library (c/lib) with `without-ocamlopt`. A program that links such an
   archive must use a `c/lib` from this release or later.
 
@@ -578,7 +587,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with every OCaml version if a later release renamed or changed it. A C
   helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
   OCaml version that links the program: by this crate's build script in a
-  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  default build, against the headers `ocaml-sys` found (the script now has
+  `cc` and `ocaml-sys` as build dependencies), and by the `ocaml_interop_c`
   dune library (c/lib) with `without-ocamlopt`. A program that links such an
   archive must use a `c/lib` from this release or later.
 
@@ -595,7 +605,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with every OCaml version if a later release renamed or changed it. A C
   helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
   OCaml version that links the program: by this crate's build script in a
-  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  default build, against the headers `ocaml-sys` found (the script now has
+  `cc` and `ocaml-sys` as build dependencies), and by the `ocaml_interop_c`
   dune library (c/lib) with `without-ocamlopt`. A program that links such an
   archive must use a `c/lib` from this release or later.
 
