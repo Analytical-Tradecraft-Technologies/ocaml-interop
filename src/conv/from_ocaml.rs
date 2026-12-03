@@ -3,12 +3,12 @@
 
 use crate::{
     mlvalues::{
+        double::{double_flat_field, double_val},
         field_val, tag, OCamlBytes, OCamlFloat, OCamlFloatArray, OCamlInt, OCamlInt32, OCamlInt64,
         OCamlList, OCamlUniformArray,
     },
     value::OCaml,
 };
-use ocaml_sys::caml_sys_double_field;
 
 /// Implements conversion from OCaml values into Rust values.
 ///
@@ -73,7 +73,7 @@ unsafe impl FromOCaml<bool> for bool {
 
 unsafe impl FromOCaml<OCamlFloat> for f64 {
     fn from_ocaml(v: OCaml<OCamlFloat>) -> Self {
-        unsafe { *(v.raw() as *const f64) }
+        unsafe { double_val(v.raw()) }
     }
 }
 
@@ -195,7 +195,7 @@ unsafe impl FromOCaml<OCamlFloatArray> for Vec<f64> {
 
         let mut vec = Vec::with_capacity(size);
         for i in 0..size {
-            vec.push(unsafe { caml_sys_double_field(v.raw(), i) });
+            vec.push(unsafe { double_flat_field(v.raw(), i) });
         }
         vec
     }

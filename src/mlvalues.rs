@@ -12,6 +12,7 @@ pub use ocaml_sys::{
 };
 
 pub mod bigarray;
+pub(crate) mod double;
 pub mod tag;
 
 pub(crate) unsafe fn int32_val(v: RawOCaml) -> i32 {

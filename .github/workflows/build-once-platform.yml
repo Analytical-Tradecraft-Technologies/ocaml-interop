@@ -7,7 +7,7 @@ name: Build Rust once (one platform)
 # no OCaml installed, using `without-ocamlopt` so Cargo never runs an OCaml
 # compiler. Each `ocaml` job links that same archive into the OCaml-caller test
 # suite through the `ocaml_interop_c` library (c/lib), which compiles Boxroot,
-# the ocaml-sys helpers and ocaml-interop's runtime helper for its own
+# the ocaml-sys helper and ocaml-interop's runtime helper for its own
 # compiler; see
 # testing/prebuilt-caller/README.md.
 on:

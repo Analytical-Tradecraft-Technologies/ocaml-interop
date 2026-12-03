@@ -4,8 +4,12 @@ ocaml-interop's Rust code needs some C that reads OCaml's headers:
 
 - **Boxroot**, which roots OCaml values for `BoxRoot` and for exported
   functions' arguments.
-- **Five helpers that the `ocaml-sys` crate declares** (`caml_sys_double_val`
-  and friends), which wrap macros Rust cannot call.
+- **`caml_sys_get_domain_state`, which the `ocaml-sys` crate declares**. It
+  wraps a macro Rust cannot call. `ocaml-sys` also declares four float
+  helpers (`caml_sys_double_val` and friends), but on every supported OCaml
+  version their macros are plain 64-bit loads and stores, so ocaml-interop
+  does that work in Rust (`src/mlvalues/double.rs`) and this C does not
+  define them.
 - **`ocaml_interop_runtime_started`**, which ocaml-interop itself declares. It
   reads the runtime's count of running domains, which only OCaml's internal
   headers expose, so `OCamlRuntime::with_domain_lock` can refuse to run before
@@ -27,7 +31,7 @@ doing that link.
 | --- | --- |
 | `boxroot.c`, `boxroot.h`, `ocaml_hooks.c`, `ocaml_hooks.h`, `platform.h` | Boxroot, copied unchanged from the `ocaml-boxroot-sys` 0.4.0 crate (MIT, see `BOXROOT-LICENSE`) |
 | `platform.c` | The same, plus `../boxroot-windows.patch`: MinGW has no `posix_memalign`, so Windows uses `_aligned_malloc` and `_aligned_free` |
-| `ocaml_sys_helpers.c` | This repository: the `ocaml-sys` helpers, written from their declarations |
+| `ocaml_sys_helpers.c` | This repository: the `ocaml-sys` helper that ocaml-interop calls, written from its declaration |
 | `ocaml_interop_runtime.c` | This repository: `ocaml_interop_runtime_started`. ocaml-interop's build script compiles the same file in a default build |
 | `ocaml_interop_c.ml` | This repository: keeps the C objects in the link (see below) |
 
