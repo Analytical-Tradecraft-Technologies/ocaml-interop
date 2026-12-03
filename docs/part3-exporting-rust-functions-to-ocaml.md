@@ -109,6 +109,12 @@ For OCaml projects targeting bytecode compilation, a compatible wrapper function
     This directs OCaml to use `rust_twice_bytecode` for bytecode execution and `rust_twice`
     (the default native function name) for native execution.
 
+    The generated stub takes its arguments the way the bytecode interpreter passes them:
+    as separate parameters when there are at most five, and as an array with a count when
+    there are more. Primitive arguments reach it boxed or tagged, whatever their
+    `[@unboxed]` or `[@untagged]` attributes, and it converts them before calling the
+    native function.
+
 ### 3.6 The `noalloc` Attribute
 
 For performance-sensitive FFI calls where OCaml garbage collector (GC) allocations must be avoided,

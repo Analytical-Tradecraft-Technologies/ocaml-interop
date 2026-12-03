@@ -842,3 +842,41 @@ pub fn rust_describe_prelude_named(
     };
     description.to_ocaml(cr)
 }
+
+/// Negates an `int64`, with a bytecode stub taking one argument.
+#[ocaml_interop::export(bytecode = "rust_bytecode_negate_byte")]
+pub fn rust_bytecode_negate(_cr: &mut OCamlRuntime, x: i64) -> i64 {
+    -x
+}
+
+/// Adds two OCaml ints, with a bytecode stub taking two OCaml values.
+#[ocaml_interop::export(bytecode = "rust_bytecode_add2_byte")]
+pub fn rust_bytecode_add2(
+    cr: &mut OCamlRuntime,
+    a: OCaml<OCamlInt>,
+    b: OCaml<OCamlInt>,
+) -> OCaml<OCamlInt> {
+    let sum: i64 = a.to_rust::<i64>() + b.to_rust::<i64>();
+    sum.to_ocaml(cr)
+}
+
+/// Scales `x` by `factor`, with a bytecode stub taking an unboxed float and
+/// an untagged int.
+#[ocaml_interop::export(bytecode = "rust_bytecode_scale_byte")]
+pub fn rust_bytecode_scale(_cr: &mut OCamlRuntime, x: f64, factor: i32) -> f64 {
+    x * f64::from(factor)
+}
+
+/// Sums five ints, with a bytecode stub taking five arguments: the most the
+/// bytecode interpreter passes to a primitive directly.
+#[ocaml_interop::export(bytecode = "rust_bytecode_sum5_byte")]
+pub fn rust_bytecode_sum5(
+    _cr: &mut OCamlRuntime,
+    a: isize,
+    b: isize,
+    c: isize,
+    d: isize,
+    e: isize,
+) -> isize {
+    a + b + c + d + e
+}
