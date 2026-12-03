@@ -269,6 +269,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   program that links a `without-ocamlopt` archive and calls those helpers
   itself must now provide them.
 
+- Tearing Boxroot down from an OCaml program moved from ocaml-interop's Rust
+  to the shared C. The Rust no longer exports `ocaml_interop_setup` (which did
+  nothing) or `ocaml_interop_teardown`: with several libraries, each copy's
+  would be hidden by `scripts/hide-symbols.sh`, and the program's one Boxroot
+  belongs to the `ocaml-interop-c` core, not to any copy. A program that
+  links `ocaml-interop-c` calls `Ocaml_interop_c.teardown ()`; in a default
+  build, ocaml-interop's build script compiles the same C
+  (`c/lib/ocaml_interop_teardown.c`), and the program binds
+  `external teardown : unit -> unit = "ocaml_interop_c_teardown"` instead of
+  `"ocaml_interop_teardown"`. A program that bound `ocaml_interop_setup`
+  drops that binding, which no longer links. The call stays optional and
+  explicit, and is idempotent. It now raises `Invalid_argument` while another
+  domain is running or a thread that ocaml-interop registered is still
+  registered, rather than freeing memory they may use. It installs a domain
+  termination hook that keeps Boxroot from freeing its state a second time
+  when the runtime shuts down at exit with `OCAMLRUNPARAM=c` (before, that
+  read freed memory and could crash). After it, `BoxRoot::new` panics
+  instead of allocating from a freed pool, and dropping a `BoxRoot` still
+  does nothing.
+  The `#[doc(hidden)]` re-export `ocaml_interop::internal::boxroot_teardown`
+  is gone. Programs started from Rust are unchanged: dropping
+  `OCamlRuntimeStartupGuard` still shuts the runtime down and then tears
+  Boxroot down. See "Teardown" in c/README.md.
+
 ### Removed
 
 - All struct/enum mapping declarative macros. Use the derive macros instead.

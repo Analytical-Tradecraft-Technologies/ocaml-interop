@@ -258,3 +258,15 @@ int ocaml_interop_registered_thread_count(void)
   ocaml_interop_setup_unlock();
   return count;
 }
+
+int ocaml_interop_other_registered_thread_count(void)
+{
+  /* Read before taking the mutex: get_state may take it to create the slot,
+     and it is not reentrant. The calling thread's own state cannot change
+     meanwhile. */
+  int self = (get_state() & REGISTERED_HERE) != 0;
+  ocaml_interop_setup_lock();
+  int count = registered_threads;
+  ocaml_interop_setup_unlock();
+  return count - self;
+}

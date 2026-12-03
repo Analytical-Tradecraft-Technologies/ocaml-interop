@@ -18,6 +18,27 @@
  (action
   (run ./ocaml_rust_caller.exe)))
 
+; Again with OCAMLRUNPARAM=c, so that the runtime shuts down at exit, after
+; the program has torn Boxroot down: shutting down ends the main domain,
+; which runs Boxroot's domain termination hook. MallocScribble (macOS) and
+; MALLOC_PERTURB_ (glibc) fill freed memory, so a hook that read the freed
+; Boxroot state would crash instead of reading stale values that happen to
+; work.
+
+(rule
+ (alias runtest)
+ (action
+  (setenv
+   OCAMLRUNPARAM
+   c
+   (setenv
+    MallocScribble
+    1
+    (setenv
+     MALLOC_PERTURB_
+     85
+     (run ./ocaml_rust_caller.exe))))))
+
 (rule
  (alias runtest)
  (action

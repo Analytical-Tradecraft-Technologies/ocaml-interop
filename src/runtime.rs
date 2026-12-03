@@ -182,7 +182,11 @@ impl Drop for OCamlRuntimeStartupGuard {
             // terminates the main domain, which runs Boxroot's
             // domain-termination hook. That hook reads the domain's Boxroot
             // state through a thread-local cache, which would point at freed
-            // memory if Boxroot had already been torn down.
+            // memory if Boxroot had already been torn down. (A program whose
+            // main function is OCaml keeps its runtime running and tears
+            // Boxroot down with `Ocaml_interop_c.teardown` instead, which
+            // installs a hook that clears that cache; see
+            // c/lib/ocaml_interop_teardown.c.)
             ocaml_sys::caml_shutdown();
             boxroot_teardown();
         }
@@ -391,19 +395,6 @@ impl Drop for OCamlThreadRegistrationGuard {
         // instead of waiting for that lock.
         unsafe { ocaml_interop_thread_release() };
     }
-}
-
-// For initializing from an OCaml-driven program
-
-#[no_mangle]
-extern "C" fn ocaml_interop_setup(_unit: crate::RawOCaml) -> crate::RawOCaml {
-    ocaml_sys::UNIT
-}
-
-#[no_mangle]
-extern "C" fn ocaml_interop_teardown(_unit: crate::RawOCaml) -> crate::RawOCaml {
-    unsafe { boxroot_teardown() };
-    ocaml_sys::UNIT
 }
 
 #[doc(hidden)]

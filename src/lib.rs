@@ -256,7 +256,6 @@ pub use ocaml_interop_derive::{export, FromOCaml, OCamlDescriber, ToOCaml};
 #[doc(hidden)]
 pub mod internal {
     pub use crate::abi::{run_version_check, LibraryVersions, THIS_LIBRARY};
-    pub use crate::c_ffi::boxroot_teardown;
     // The shared thread registration count, which every copy of ocaml-interop
     // in a program uses (`c/lib/ocaml_interop.h` documents the rules). Tests
     // call these directly to stand in for another copy.

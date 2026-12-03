@@ -1,7 +1,7 @@
 /* Declarations of the C functions that this repository writes for
-   ocaml-interop's Rust code to call, and of the setup mutex that only this C
-   uses. Boxroot, which the Rust code also calls, declares its own functions
-   in boxroot.h.
+   ocaml-interop's Rust code to call, and of the setup mutex and the helper
+   that only this C uses. Boxroot, which the Rust code also calls, declares
+   its own functions in boxroot.h.
 
    The Rust declarations of these functions, and of Boxroot's, are generated
    from the headers by c/generate-bindings.sh, so that a signature changed
@@ -70,6 +70,13 @@ int ocaml_interop_thread_acquire_count(void);
    OCaml and that are still registered. Takes the setup mutex. For
    diagnostics and tests. */
 int ocaml_interop_registered_thread_count(void);
+
+/* The number of threads that ocaml_interop_thread_acquire registered with
+   OCaml and that are still registered, not counting the calling thread.
+   Ocaml_interop_c.teardown refuses to run while it is not zero. Takes the
+   setup mutex. Rust does not call it, so it is not in
+   src/c_ffi/generated.rs. */
+int ocaml_interop_other_registered_thread_count(void);
 
 /* The core's global setup mutex, for one-time and process-wide setup in this
    C. Rust does not call these, so they are not in src/c_ffi/generated.rs.

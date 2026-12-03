@@ -12,3 +12,35 @@
  (alias runtest)
  (action
   (run ./two_libraries.exe)))
+
+; Tears down the Boxroot that both libraries share, through the core. Its own
+; program, since a teardown is final. It runs a second time with
+; OCAMLRUNPARAM=c, so that the runtime also shuts down at exit after the
+; teardown, which ends the main domain and runs Boxroot's domain termination
+; hook on a thread whose Boxroot caches point at the freed state.
+; MallocScribble (macOS) and MALLOC_PERTURB_ (glibc) fill freed memory, so
+; reading it crashes instead of finding stale values that happen to work.
+
+(executable
+ (name teardown)
+ (modules teardown)
+ (libraries alcotest two_libraries_a two_libraries_b threads.posix))
+
+(rule
+ (alias runtest)
+ (action
+  (run ./teardown.exe)))
+
+(rule
+ (alias runtest)
+ (action
+  (setenv
+   OCAMLRUNPARAM
+   c
+   (setenv
+    MallocScribble
+    1
+    (setenv
+     MALLOC_PERTURB_
+     85
+     (run ./teardown.exe))))))
