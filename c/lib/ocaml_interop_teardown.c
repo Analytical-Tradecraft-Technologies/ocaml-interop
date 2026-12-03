@@ -42,6 +42,8 @@
    to be checked again after an upgrade. */
 
 #include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h> /* DIAG */
 
 #define CAML_NAME_SPACE
 #define CAML_INTERNALS
@@ -83,6 +85,7 @@ static int termination_hook_installed = 0;
    calling thread's cache, so it is safe on any thread. */
 static void forget_torn_down_boxroot_state(void)
 {
+  fprintf(stderr, "DIAG hook: cache=%p previous=%p\n", bxr_cached_domain_state, (void *)hook_before_teardown); fflush(stderr);
   bxr_cached_domain_state = NULL;
   caml_timing_hook previous = hook_before_teardown;
   if (previous != NULL) previous();
@@ -160,7 +163,8 @@ value ocaml_interop_c_teardown(value unit)
   /* The hook goes in before the state is freed, so that there is no moment
      at which a domain could end with only Boxroot's hook installed. (Only
      the caller's domain is running, so none can end meanwhile anyway.) */
-  install_termination_hook();
+  if (getenv("OCAML_INTEROP_DIAG_NO_HOOK") == NULL) install_termination_hook();
+  fprintf(stderr, "DIAG teardown: cache=%p hook=%p\n", bxr_cached_domain_state, (void *)atomic_load(&caml_domain_terminated_hook)); fflush(stderr);
   boxroot_teardown();
   if (boxroot_status() != BOXROOT_TORE_DOWN)
     ocaml_interop_fatal("Ocaml_interop_c.teardown: Boxroot is not torn down");

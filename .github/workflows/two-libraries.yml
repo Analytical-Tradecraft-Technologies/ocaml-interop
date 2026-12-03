@@ -58,3 +58,15 @@ jobs:
       - run: opam install dune alcotest
       - name: Build, hide symbols and run the two-library test
         run: opam exec -- dune build @testing/two-libraries/runtest
+      - name: DIAG teardown at exit (temporary)
+        if: always() && runner.os == 'Windows'
+        run: |
+          set +e
+          cd _build/default/testing/two-libraries
+          for exe in two_libraries teardown; do
+            OCAMLRUNPARAM=c ./$exe.exe > out.txt 2>&1; echo "$exe c exit=$?"; grep -a -E "DIAG|rror|xception|anic" out.txt | tail -8
+          done
+          OCAMLRUNPARAM=c OCAML_INTEROP_DIAG_NO_HOOK=1 ./teardown.exe > out.txt 2>&1; echo "teardown c no-hook exit=$?"; grep -a DIAG out.txt | tail -5
+          ./teardown.exe > out.txt 2>&1; echo "teardown plain exit=$?"; grep -a DIAG out.txt | tail -5
+          OCAMLRUNPARAM=c,v=0x400 ./two_libraries.exe > out.txt 2>&1; echo "two_libraries c v exit=$?"; tail -5 out.txt
+          which gdb x86_64-w64-mingw32-gdb 2>&1 | head -2
