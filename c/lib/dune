@@ -12,9 +12,21 @@
  (name ocaml_interop_c)
  (public_name ocaml-interop-c)
  (library_flags (-linkall))
+ ; Systhreads, so that every program linking this C can register threads
+ ; created outside OCaml (ocaml_interop_threads.c): without it,
+ ; caml_c_thread_register returns 0 and registers nothing. The library forces
+ ; its own linking, and its module initialises systhreads before any module
+ ; that depends on this library runs.
+ (libraries threads.posix)
  (foreign_stubs
   (language c)
-  (names boxroot ocaml_hooks platform ocaml_sys_helpers ocaml_interop_runtime)))
+  (names
+   boxroot
+   ocaml_hooks
+   platform
+   ocaml_sys_helpers
+   ocaml_interop_runtime
+   ocaml_interop_threads)))
 
 ; The installed objects include Boxroot, whose MIT licence asks for its notice
 ; to be distributed with it. dune already installs the repository's LICENSE.

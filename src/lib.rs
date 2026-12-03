@@ -253,12 +253,17 @@ pub use ocaml_interop_derive::{export, FromOCaml, OCamlDescriber, ToOCaml};
 #[doc(hidden)]
 pub mod internal {
     pub use crate::c_ffi::boxroot_teardown;
+    // The shared thread registration count, which every copy of ocaml-interop
+    // in a program uses (`c/lib/ocaml_interop.h` documents the rules). Tests
+    // call these directly to stand in for another copy.
+    pub use crate::c_ffi::{ocaml_interop_thread_acquire, ocaml_interop_thread_release};
     pub use crate::closure::OCamlClosure;
     pub use crate::memory::{alloc_tuple, caml_alloc, store_field};
     pub use crate::mlvalues::tag;
     pub use crate::mlvalues::UNIT;
     pub use crate::runtime::internal::{
-        recover_runtime_handle, recover_runtime_handle_mut, ExportRuntime,
+        recover_runtime_handle, recover_runtime_handle_mut, registered_thread_count,
+        thread_acquire_count, ExportRuntime,
     };
     pub use ocaml_sys::caml_hash_variant;
     use std::sync::atomic::{AtomicPtr, Ordering};

@@ -23,7 +23,8 @@ static_assertions = "1.1.0"
 ocaml-interop-derive = { path = "derive", version = "0.12.0" }
 
 [build-dependencies]
-# Compile c/lib/ocaml_interop_runtime.c in builds that can run ocamlopt.
+# Compile c/lib/ocaml_interop_runtime.c and c/lib/ocaml_interop_threads.c in
+# builds that can run ocamlopt.
 # `ocaml-sys` gives the build script the OCaml headers directory it found
 # (`ocaml_sys::PATH`), so the C is compiled against the same headers as
 # `ocaml-sys`'s own C. The `without-ocamlopt` feature below applies to this

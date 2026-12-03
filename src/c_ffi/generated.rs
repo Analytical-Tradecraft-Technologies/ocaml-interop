@@ -40,3 +40,15 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn caml_sys_get_domain_state() -> *mut caml_domain_state;
 }
+unsafe extern "C" {
+    pub fn ocaml_interop_thread_acquire() -> ::std::os::raw::c_int;
+}
+unsafe extern "C" {
+    pub fn ocaml_interop_thread_release();
+}
+unsafe extern "C" {
+    pub fn ocaml_interop_thread_acquire_count() -> ::std::os::raw::c_int;
+}
+unsafe extern "C" {
+    pub fn ocaml_interop_registered_thread_count() -> ::std::os::raw::c_int;
+}

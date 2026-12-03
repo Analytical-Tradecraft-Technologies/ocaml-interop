@@ -1,5 +1,6 @@
 //! Library B of the two-library test: the functions from
-//! `shared/library.rs`, named with the `two_libraries_b_` prefix.
+//! `shared/library.rs`, and those of `shared/threads.rs` in [`threads`], named
+//! with the `two_libraries_b_` prefix.
 
 include!("../../shared/library.rs");
 
@@ -13,3 +14,6 @@ two_libraries_exports! {
     threads_call_ocaml: two_libraries_b_threads_call_ocaml,
     on_thread: two_libraries_b_on_thread,
 }
+
+/// Library B's thread registration test functions.
+mod threads;

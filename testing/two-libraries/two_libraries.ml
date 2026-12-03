@@ -18,6 +18,12 @@ module type LIBRARY = sig
   val call_ocaml : (unit -> int) -> int
   val boxroot_check : (unit -> unit) -> int -> bool
   val threads_call_ocaml : int -> (int -> int) -> int
+  val thread_exit_order : string -> unit
+  val exit_checks : unit -> int * int * int
+  val reenter : (int -> int) -> int -> int
+  val registered_threads : unit -> int
+  val watchdog_start : int -> unit
+  val watchdog_stop : unit -> unit
 end
 
 module A : LIBRARY = Two_libraries_a
@@ -123,6 +129,119 @@ let test_threads () =
   Alcotest.(check int) "B's threads" expected_sum sum;
   check_panics "B's threads" (0, threads) panics
 
+(** Whether [plan] has any of the steps in [steps]. *)
+let has_step plan steps = String.exists (fun c -> String.contains steps c) plan
+
+(** The destructor checks and released roots expected in the library whose
+    steps in [plan] are [hold] and [enter]: a check from its root-holding
+    thread-local if the plan uses it, one from its probe if the plan enters
+    OCaml through the library, which also roots a string to release. *)
+let expected_exit plan ~hold ~enter =
+  let held = has_step plan (String.make 1 hold ^ String.make 1 enter) in
+  let entered = has_step plan (String.make 1 enter) in
+  let count b = if b then 1 else 0 in
+  (count held + count entered, count entered)
+
+(** Runs [plan] on a new thread from [Driver] (see [thread_exit_order]) and
+    checks that every destructor of both libraries found the thread
+    registered with OCaml exactly while some library still held it, that
+    each library's root was released, and that the thread was unregistered
+    once it exited. *)
+let check_exit_order name (module Driver : LIBRARY) (module Other : LIBRARY)
+    plan =
+  let name = Printf.sprintf "%s %S" name plan in
+  let registered = A.registered_threads () in
+  Alcotest.(check int)
+    (name ^ ": both libraries see one count")
+    registered (B.registered_threads ());
+  let before_driver = Driver.exit_checks () and before_other = Other.exit_checks () in
+  Driver.thread_exit_order plan;
+  let check_library library (passed0, failed0, roots0) (passed, failed, roots)
+      (checks, released) =
+    Alcotest.(check int) (Printf.sprintf "%s: %s's failed checks" name library) 0
+      (failed - failed0);
+    Alcotest.(check int)
+      (Printf.sprintf "%s: %s's passed checks" name library)
+      checks (passed - passed0);
+    Alcotest.(check int)
+      (Printf.sprintf "%s: %s's released roots" name library)
+      released (roots - roots0)
+  in
+  check_library "driver" before_driver (Driver.exit_checks ())
+    (expected_exit plan ~hold:'h' ~enter:'e');
+  check_library "other" before_other (Other.exit_checks ())
+    (expected_exit plan ~hold:'H' ~enter:'E');
+  Alcotest.(check int)
+    (name ^ ": the thread was unregistered")
+    registered (A.registered_threads ())
+
+(** Plans whose thread-locals are first used in different orders, so that
+    each library's destructors run first, last, or around the other's guard.
+    In ["HeE"] the driver's guard registers the thread, but the driver's
+    destructors run first because the other library's batch started earlier:
+    the other library's probe then runs after the driver's guard is gone,
+    and its root holder after both guards are. *)
+let exit_plans = [ "e"; "eE"; "Ee"; "HeE"; "hEe"; "eEhH"; "HhEe" ]
+
+(** Every plan, driven by each library. *)
+let test_thread_exit_order () =
+  List.iter
+    (fun plan ->
+      check_exit_order "A drives" (module A) (module B) plan;
+      check_exit_order "B drives" (module B) (module A) plan)
+    exit_plans
+
+(** Squares its argument; registered as the threads' callback. *)
+let square i = i * i
+
+(** Calls [square] through library B's [reenter]. *)
+let square_via_b i = B.reenter square i
+
+(** Calls [square] through library A's [reenter]. *)
+let square_via_a i = A.reenter square i
+
+(** How long [test_concurrent_registration] may take before its watchdog
+    aborts the program as deadlocked. *)
+let watchdog_seconds = 120
+
+(** Several domains at once, the main one included, each repeatedly: make
+    each library spawn threads that register through it, call OCaml, and from
+    there enter the other library, which acquires the thread through the
+    other copy and takes the shared C's mutex while holding the runtime lock;
+    and enter each library from the domain's own thread, which OCaml
+    registered. Threads register and unregister on the main domain while
+    other threads hold its lock and take the mutex, so a registration that
+    waited for the runtime lock while holding the mutex would deadlock, and
+    the watchdog would abort the program. *)
+let test_concurrent_registration () =
+  let registered = A.registered_threads () in
+  let rounds = 100 and threads_per_call = 4 in
+  let expected = threads_per_call * (threads_per_call - 1) * ((2 * threads_per_call) - 1) / 6 in
+  (* Alcotest's checks print through a formatter that only one domain may
+     use, so the domains fail with an exception instead, which Domain.join
+     raises again on the main domain. *)
+  let expect what expected actual =
+    if actual <> expected then
+      failwith (Printf.sprintf "%s: expected %d, got %d" what expected actual)
+  in
+  let work () =
+    for i = 1 to rounds do
+      expect "A's threads via B" expected
+        (A.threads_call_ocaml threads_per_call square_via_b);
+      expect "B's threads via A" expected
+        (B.threads_call_ocaml threads_per_call square_via_a);
+      expect "A from a domain's thread" (i * i) (A.reenter square i);
+      expect "B from a domain's thread" (i * i) (B.reenter square i)
+    done
+  in
+  A.watchdog_start watchdog_seconds;
+  let domains = List.init 3 (fun _ -> Domain.spawn work) in
+  work ();
+  List.iter Domain.join domains;
+  A.watchdog_stop ();
+  Alcotest.(check int) "every thread was unregistered" registered
+    (A.registered_threads ())
+
 (* B's hook is installed second, so test_panic_hooks_are_separate would see
    it replace A's if the libraries shared one std. *)
 let () =
@@ -145,5 +264,12 @@ let () =
           test_case "Both libraries use the one Boxroot" `Quick test_boxroot;
           test_case "Threads spawned by either library call OCaml" `Quick
             test_threads;
+        ] );
+      ( "shared thread registration",
+        [
+          test_case "Threads exit cleanly whichever library's destructors run first"
+            `Quick test_thread_exit_order;
+          test_case "Domains and threads register through both libraries at once"
+            `Quick test_concurrent_registration;
         ] );
     ]
