@@ -57,11 +57,16 @@ jobs:
       - run: opam install dune alcotest
       - name: Build, hide symbols and run the two-library test
         run: opam exec -- dune build @testing/two-libraries/runtest
-      # TEMPORARY: the program's import table, to check that each library's
-      # own import descriptors for Rust std's raw-dylib imports survive.
-      - name: Inspect the Windows program's imports
+      # TEMPORARY: run each test case on its own to see where it fails.
+      - name: Run the Windows test cases one by one
         if: always() && runner.os == 'Windows'
         run: |
-          exe=_build/default/testing/two-libraries/two_libraries.exe
-          x86_64-w64-mingw32-objdump -h "$exe" | grep -E '^ *[0-9]+ ' || true
-          x86_64-w64-mingw32-objdump -p "$exe" | grep -E 'DLL Name|ProcessPrng|WaitOnAddress|WakeByAddress' || true
+          cd _build/default/testing/two-libraries
+          for t in "separate Rust std 0" "separate Rust std 1" "separate Rust std 2" "shared runtime 0" "shared runtime 1"; do
+            set +e
+            ./two_libraries.exe test "${t% *}" "${t##* }" > out.txt 2>&1
+            status=$?
+            set -e
+            printf '== %s: exit %s\n' "$t" "$status"
+            tail -n 15 out.txt
+          done
