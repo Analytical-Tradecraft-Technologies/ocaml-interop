@@ -33,7 +33,9 @@
 # - Windows (COFF): not supported yet; the script fails.
 #
 # The tools can be overridden with CC (macOS), LD, OBJCOPY and READELF
-# (Linux), NM and AR.
+# (Linux), NM and AR. On macOS, NM must be llvm-nm (Xcode's nm is). Each
+# tool's output is written to a file before it is read, so that a tool that
+# fails stops the script instead of passing an empty listing on.
 set -eu
 
 usage() {
@@ -48,14 +50,14 @@ fail() {
 }
 
 [ "$#" -eq 3 ] || usage
-input=$1
-keep_list=$2
-output=$3
+input="$1"
+keep_list="$2"
+output="$3"
 
 [ -f "$input" ] || fail "no such archive: $input"
 [ -f "$keep_list" ] || fail "no such symbol list: $keep_list"
 
-work=$(mktemp -d)
+work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 object="$work/hidden.o"
 
@@ -71,19 +73,23 @@ case "$(uname -s)" in
     "${CC:-cc}" -r -nostdlib -o "$object" \
       -Wl,-all_load "$input" \
       -Wl,-exported_symbols_list,"$work/keep.macho"
-    # -U: defined symbols only.
-    "${NM:-nm}" -g -U "$object" | awk 'NF >= 3 { print $3 }' \
-      | sed 's/^_//' | LC_ALL=C sort -u > "$work/defined"
+    # -U: defined symbols only. --no-llvm-bc: read the Mach-O symbol table,
+    # not the LLVM bitcode that Rust's std objects can embed, which an
+    # Xcode nm older than the Rust compiler's LLVM fails to parse.
+    "${NM:-nm}" --no-llvm-bc -g -U "$object" > "$work/nm"
+    awk 'NF >= 3 { print $3 }' "$work/nm" | sed 's/^_//' \
+      | LC_ALL=C sort -u > "$work/defined"
     ;;
   Linux)
     "${LD:-ld}" -r -o "$object" --whole-archive "$input"
     "${OBJCOPY:-objcopy}" --keep-global-symbols="$work/keep" "$object"
     "${OBJCOPY:-objcopy}" --remove-section=.group "$object"
-    if "${READELF:-readelf}" -S -W "$object" | grep -Eq '[[:space:]]GROUP[[:space:]]'; then
+    "${READELF:-readelf}" -S -W "$object" > "$work/sections"
+    if grep -Eq '[[:space:]]GROUP[[:space:]]' "$work/sections"; then
       fail "COMDAT section groups remain in the output"
     fi
-    "${NM:-nm}" -g --defined-only "$object" | awk 'NF >= 3 { print $3 }' \
-      | LC_ALL=C sort -u > "$work/defined"
+    "${NM:-nm}" -g --defined-only "$object" > "$work/nm"
+    awk 'NF >= 3 { print $3 }' "$work/nm" | LC_ALL=C sort -u > "$work/defined"
     ;;
   MINGW* | MSYS* | CYGWIN* | Windows_NT)
     fail "Windows (COFF) is not supported yet; see docs/multiple-rust-libraries.md"
