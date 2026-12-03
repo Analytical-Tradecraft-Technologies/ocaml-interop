@@ -75,7 +75,7 @@ macro_rules! two_libraries_exports {
         }
 
         /// Panics with `message`, which the export wrapper catches and
-        /// raises as the OCaml exception registered as `"rust_panic_exn"`.
+        /// raises as `Ocaml_interop_c.Rust_panic`.
         #[ocaml_interop::export]
         pub fn $panic(_cr: &mut OCamlRuntime, message: OCaml<String>) {
             panic_with(message.to_rust());

@@ -11,9 +11,10 @@ ocaml-interop's Rust code, built with `default-features = false` and the
 Rust archive serves every supported OCaml version. The final link must then
 provide the C that this Rust expects: Boxroot, the helpers that the ocaml-sys
 crate declares, and ocaml-interop's runtime helper. This package compiles that
-C for the OCaml version of the switch. A library that links such a Rust
-archive depends on this package and lists `ocaml-interop-c` in its dune
-`libraries`."""
+C for the OCaml version of the switch. It also defines
+`Ocaml_interop_c.Rust_panic`, the one exception that every such Rust archive
+raises for a panic. A library that links such a Rust archive depends on this
+package and lists `ocaml-interop-c` in its dune `libraries`."""
 maintainer: "Analytical Tradecraft Technologies"
 authors: [
   "Bruno Deferrari"

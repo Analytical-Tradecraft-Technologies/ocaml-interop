@@ -1,6 +1,6 @@
 (executables
  (names ocaml_rust_caller)
- (modules ocaml_rust_caller)
+ (modules ocaml_rust_caller panic_exception)
  (libraries alcotest base callable_rust threads.posix))
 
 ; Bytecode stubs are only called by the bytecode interpreter, so they are

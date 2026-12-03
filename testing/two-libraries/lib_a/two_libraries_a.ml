@@ -1,6 +1,6 @@
 (* Library A of the two-library test: bindings to its Rust functions, which
    ../shared/library.rs defines and src/lib.rs names. The Rust raises
-   panics as the exception registered as "rust_panic_exn". *)
+   panics as Ocaml_interop_c.Rust_panic. *)
 
 (** Checks library A's copy of ocaml-interop against the shared core, and
     stops the program if they are incompatible. It runs first: until it has

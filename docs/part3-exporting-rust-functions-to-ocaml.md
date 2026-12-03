@@ -68,15 +68,26 @@ When OCaml invokes an exported Rust function:
 
 -   **Default Behavior:** If an exported Rust function panics, [`#[ocaml_interop::export]`](export)
     intercepts the panic.
-    1.  It attempts to raise a specific OCaml exception: `RustPanic of string`. This exception
-        must be defined and registered within the OCaml codebase:
+    1.  It raises the OCaml exception registered under the name `"ocaml_interop.rust_panic"`,
+        with the panic message. The `ocaml-interop-c` package (see `c/README.md`), which a
+        program links when its Rust is built with the `without-ocamlopt` feature, defines and
+        registers it as `Ocaml_interop_c.Rust_panic`:
         ```ocaml
-        exception RustPanic of string
-        let () = Callback.register_exception "rust_panic_exn" (RustPanic "")
+        match My_rust_bindings.might_panic () with
+        | () -> ()
+        | exception Ocaml_interop_c.Rust_panic message -> prerr_endline message
         ```
-    2.  If `RustPanic` (registered under the name `"rust_panic_exn"`) is not found, the macro
-        defaults to raising OCaml's standard `Failure` exception, incorporating the panic
-        message.
+        Every library linked into the program raises this one exception, so code can catch
+        panics from any of them. Such a program must not register that name itself, which would
+        replace the exception for every library.
+    2.  A program that does not link `ocaml-interop-c` (with the default features, the Rust
+        compiles the C it needs itself) can register an exception of its own under that name:
+        ```ocaml
+        exception Rust_panic of string
+        let () = Callback.register_exception "ocaml_interop.rust_panic" (Rust_panic "")
+        ```
+    3.  If nothing is registered under that name, the macro raises OCaml's standard `Failure`
+        exception with the panic message.
 -   This mechanism prevents Rust panics from unwinding across the FFI boundary, which would
     otherwise lead to undefined behavior.
 -   **`no_panic_catch` Attribute:**
