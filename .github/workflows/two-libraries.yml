@@ -62,11 +62,14 @@ jobs:
         if: always() && runner.os == 'Windows'
         run: |
           set +e
+          mkdir -p "$RUNNER_TEMP/diag" && cd "$RUNNER_TEMP/diag"
+          echo 'let () = print_endline "hello"' > hello.ml
+          echo 'let () = Thread.join (Thread.create print_endline "hello thread")' > hthread.ml
+          opam exec -- ocamlfind ocamlopt -package unix hello.ml -o hello.exe -linkpkg
+          opam exec -- ocamlfind ocamlopt -package threads.posix hthread.ml -o hthread.exe -linkpkg
+          for exe in hello hthread; do ./$exe.exe > /dev/null; echo "$exe plain exit=$?"; OCAMLRUNPARAM=c ./$exe.exe > /dev/null; echo "$exe c exit=$?"; done
+          cd "$GITHUB_WORKSPACE"
+          opam exec -- dune build c/test/test_ocaml_interop_c.exe
+          OCAMLRUNPARAM=c ./_build/default/c/test/test_ocaml_interop_c.exe > /dev/null; echo "c/test c exit=$?"
           cd _build/default/testing/two-libraries
-          for exe in two_libraries teardown; do
-            OCAMLRUNPARAM=c ./$exe.exe > out.txt 2>&1; echo "$exe c exit=$?"; grep -a -E "DIAG|rror|xception|anic" out.txt | tail -8
-          done
-          OCAMLRUNPARAM=c OCAML_INTEROP_DIAG_NO_HOOK=1 ./teardown.exe > out.txt 2>&1; echo "teardown c no-hook exit=$?"; grep -a DIAG out.txt | tail -5
-          ./teardown.exe > out.txt 2>&1; echo "teardown plain exit=$?"; grep -a DIAG out.txt | tail -5
-          OCAMLRUNPARAM=c,v=0x400 ./two_libraries.exe > out.txt 2>&1; echo "two_libraries c v exit=$?"; tail -5 out.txt
-          which gdb x86_64-w64-mingw32-gdb 2>&1 | head -2
+          OCAMLRUNPARAM=c /cygdrive/c/mingw64/bin/gdb -batch -ex run -ex bt -ex "info threads" --args ./teardown.exe 2>&1 | grep -v "^\s*\[OK\]\|New Thread\|exited with code 0" | tail -40
