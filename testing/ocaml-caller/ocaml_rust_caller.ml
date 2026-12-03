@@ -19,9 +19,10 @@ type movement_polymorphic =
 
 type point = { x : float; y : float }
 
-exception RustPanic of string
-
-let () = Callback.register_exception "rust_panic_exn" (RustPanic "")
+(* The exception a Rust panic raises: [Ocaml_interop_c.Rust_panic] when the
+   program links ocaml-interop-c, or one this program registers itself when
+   it does not. Each build provides its own panic_exception.ml. *)
+exception Rust_panic = Panic_exception.Rust_panic
 
 module Rust = struct
   external tests_teardown : unit -> unit = "ocaml_interop_teardown"
@@ -313,24 +314,29 @@ let test_byte_function () =
   let result = Rust.rust_rust_add_7ints 1 2 3 4 5 6 7 in
   Alcotest.(check int) "Call a bytecode function" expected result
 
-(* The exception registered as "rust_panic_exn" is a heap block that the GC
-   moves, so Rust must read it from its registration at every panic rather
-   than keep a copy. A local exception's constructor starts in the minor heap,
-   so a copy taken at the first panic goes stale at the next collection. *)
+(* The exception registered as "ocaml_interop.rust_panic" is a heap block that
+   the GC moves, so Rust must read it from its registration at every panic
+   rather than keep a copy. [Rust_panic] was registered at startup and has
+   probably been promoted already, so it may not move during the test. The
+   test registers, for its duration only, a local exception instead, whose
+   constructor starts in the minor heap: a copy taken at the first panic goes
+   stale at the next collection. A program that links ocaml-interop-c must
+   not do this, because it replaces that registration for every library; the
+   test restores it before returning. *)
 let test_panic_exception_survives_gc () =
   let module Fresh = struct
     exception Panic of string
   end in
-  Callback.register_exception "rust_panic_exn" (Fresh.Panic "");
+  Callback.register_exception "ocaml_interop.rust_panic" (Fresh.Panic "");
   Fun.protect
     ~finally:(fun () ->
-      Callback.register_exception "rust_panic_exn" (RustPanic ""))
+      Callback.register_exception "ocaml_interop.rust_panic" (Rust_panic ""))
     (fun () ->
       let raised message =
         match Rust.rust_should_panic_with_message message true with
         | () -> "no exception"
         | exception Fresh.Panic m -> "Fresh.Panic " ^ m
-        | exception RustPanic m -> "an earlier RustPanic " ^ m
+        | exception Rust_panic m -> "an earlier Rust_panic " ^ m
         | exception Failure m -> "Failure " ^ m
         (* Not printed: a stale constructor can make it unreadable. *)
         | exception _ -> "an unexpected exception"
@@ -348,20 +354,20 @@ let test_panic_exception_survives_gc () =
 let test_rust_panic_with_message () =
   let panic_message_from_ocaml = "This is a custom panic message" in
   Alcotest.check_raises "Rust function panics with a specific message when bool is true"
-    (RustPanic panic_message_from_ocaml)
+    (Rust_panic panic_message_from_ocaml)
     (fun () -> Rust.rust_should_panic_with_message panic_message_from_ocaml true);
   try
     Rust.rust_should_panic_with_message panic_message_from_ocaml false;
     Alcotest.(check pass) "Rust function does not panic when bool is false" () ()
   with
-  | RustPanic msg -> Alcotest.fail ("Expected no panic, but got RustPanic: " ^ msg)
+  | Rust_panic msg -> Alcotest.fail ("Expected no panic, but got Rust_panic: " ^ msg)
   | exn -> Alcotest.fail ("Expected no panic, but got unexpected exception: " ^ Printexc.to_string exn)
 
 let test_panic_while_releasing_lock () =
   let panic_message = "Testing panic during lock release" in
   Alcotest.check_raises
     "Rust function panics with specific message while lock released"
-    (RustPanic panic_message)
+    (Rust_panic panic_message)
     (fun () -> Rust.panic_while_releasing_lock panic_message true);
   try
     Rust.panic_while_releasing_lock "This message should not be used in panic" false;
@@ -369,9 +375,9 @@ let test_panic_while_releasing_lock () =
       "Rust function does not panic while lock released when bool is false"
       () ()
   with
-  | RustPanic msg ->
+  | Rust_panic msg ->
       Alcotest.fail
-        ("Expected no panic (lock released), but got RustPanic: " ^ msg)
+        ("Expected no panic (lock released), but got Rust_panic: " ^ msg)
   | exn ->
       Alcotest.fail
         ("Expected no panic (lock released), but got unexpected exception: "
@@ -384,7 +390,7 @@ let test_panic_frees_its_message () =
   let message = String.make 4096 'x' in
   let panic () =
     try Rust.rust_should_panic_with_message message true
-    with RustPanic _ -> ()
+    with Rust_panic _ -> ()
   in
   (* The first panic sets up state that lives for the whole program. *)
   panic ();
@@ -401,8 +407,8 @@ let test_panic_frees_its_message () =
 
 let test_panic_drops_its_payload () =
   let before = Rust.dropped_panic_payloads () in
-  Alcotest.check_raises "A panic with any payload raises RustPanic"
-    (RustPanic "Rust panic occurred, but unable to extract panic message.")
+  Alcotest.check_raises "A panic with any payload raises Rust_panic"
+    (Rust_panic "Rust panic occurred, but unable to extract panic message.")
     (fun () -> Rust.panic_with_counted_payload true);
   Alcotest.(check int)
     "The panic payload is dropped" (before + 1)
@@ -508,7 +514,7 @@ let test_with_domain_lock_in_export () =
   let outcome =
     match Rust.with_domain_lock_in_export 41 with
     | n -> "returned " ^ string_of_int n
-    | exception RustPanic message -> message
+    | exception Rust_panic message -> message
   in
   Alcotest.(check bool)
     "with_domain_lock inside an export panics" true
@@ -577,7 +583,7 @@ let () =
             test_bool_args_with_bytecode_stub;
           test_case "Rust.rust_should_panic_with_message" `Quick test_rust_panic_with_message;
           test_case "Rust.panic_while_releasing_lock" `Quick test_panic_while_releasing_lock;
-          test_case "RustPanic exception survives a GC" `Quick
+          test_case "Rust_panic exception survives a GC" `Quick
             test_panic_exception_survives_gc;
           test_case "A panic frees its message" `Quick
             test_panic_frees_its_message;

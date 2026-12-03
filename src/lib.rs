@@ -188,8 +188,10 @@ pub use crate::value::{OCaml, OCamlParam, RefOrRooted};
 ///     *   Typically, functions return [`OCaml<T>`].
 ///     *   Direct primitive types (see above) can also be returned.
 /// *   **Panic Handling:**
-///     *   By default, Rust panics are caught and raised as an OCaml exception (`RustPanic of string`
-///         if registered, otherwise `Failure`).
+///     *   By default, Rust panics are caught and raised as the OCaml exception
+///         `Ocaml_interop_c.Rust_panic of string`, which the `ocaml-interop-c` package defines,
+///         or as `Failure` in a program that does not link that package and registers no
+///         exception of its own (see Part 3 of the user guides).
 ///     *   This can be disabled with `#[ocaml_interop::export(no_panic_catch)]`. Use with caution.
 /// *   **Bytecode Function Generation:**
 ///     *   Use `#[ocaml_interop::export(bytecode = "my_ocaml_bytecode_function_name")]` to generate
@@ -340,8 +342,17 @@ pub mod internal {
         unsafe { ocaml_sys::val_int(val) }
     }
 
-    /// Address of the named-value slot that `Callback.register_exception
-    /// "rust_panic_exn"` fills in, once OCaml has registered it.
+    /// The name under which the `ocaml-interop-c` package
+    /// (`c/lib/ocaml_interop_c.ml`) registers `Ocaml_interop_c.Rust_panic`, the exception raised for a
+    /// caught panic.
+    ///
+    /// Every copy of ocaml-interop linked into a program looks up this one
+    /// name, so every library raises the same exception. It is a contract
+    /// with every installed version of that package, so it never changes.
+    const RUST_PANIC_EXCEPTION_NAME: &std::ffi::CStr = c"ocaml_interop.rust_panic";
+
+    /// Address of the named-value slot that the registration of
+    /// [`RUST_PANIC_EXCEPTION_NAME`] fills in, once OCaml has made it.
     ///
     /// The slot is cached, never the value in it. The runtime keeps the slot
     /// for the life of the program (registering the name again updates the
@@ -356,17 +367,13 @@ pub mod internal {
     static RUST_PANIC_EXCEPTION_SLOT: AtomicPtr<super::RawOCaml> =
         AtomicPtr::new(std::ptr::null_mut());
 
-    /// Retrieves the OCaml exception constructor for `RustPanic`.
+    /// Retrieves the constructor of the exception registered as
+    /// [`RUST_PANIC_EXCEPTION_NAME`]: `Ocaml_interop_c.Rust_panic` in a
+    /// program that links the `ocaml-interop-c` package.
     ///
-    /// This function attempts to get a reference to an OCaml exception constructor
-    /// that should be registered from the OCaml side using a name (e.g., "rust_panic_exn").
-    /// Example OCaml registration:
-    /// ```ocaml
-    /// exception RustPanic of string
-    /// let () = Callback.register_exception "rust_panic_exn" (RustPanic "")
-    /// ```
-    /// Returns `None` if the exception is not found (i.e., not registered by the OCaml code).
-    /// The constructor is read from its slot on every call; see
+    /// Returns `None` if nothing is registered under that name, as in a
+    /// program that does not link the package and registers no exception of
+    /// its own, such as one started from Rust. The constructor is read from its slot on every call; see
     /// [`RUST_PANIC_EXCEPTION_SLOT`].
     ///
     /// # Safety
@@ -375,7 +382,7 @@ pub mod internal {
     unsafe fn get_rust_panic_exception_constructor() -> Option<super::RawOCaml> {
         let mut slot = RUST_PANIC_EXCEPTION_SLOT.load(Ordering::Acquire);
         if slot.is_null() {
-            slot = ocaml_sys::caml_named_value(c"rust_panic_exn".as_ptr()).cast_mut();
+            slot = ocaml_sys::caml_named_value(RUST_PANIC_EXCEPTION_NAME.as_ptr()).cast_mut();
             if slot.is_null() {
                 return None;
             }
@@ -395,8 +402,9 @@ pub mod internal {
         ocaml_sys::caml_alloc_initialized_string(msg.len(), msg.as_ptr().cast())
     }
 
-    /// Raises `RustPanic msg`, or `Failure msg` if OCaml has not registered
-    /// `RustPanic`, where `msg` is an OCaml string.
+    /// Raises `Ocaml_interop_c.Rust_panic msg`, or `Failure msg` if nothing
+    /// is registered as [`RUST_PANIC_EXCEPTION_NAME`], where `msg` is an
+    /// OCaml string.
     ///
     /// The raise leaves this frame without returning or unwinding it, so the
     /// callers own nothing on the Rust heap by the time they get here.
@@ -419,14 +427,13 @@ pub mod internal {
 
     /// Raises the OCaml exception for a Rust panic with message `msg`.
     ///
-    /// The exception is `RustPanic msg` when OCaml has registered it as
-    /// `"rust_panic_exn"`:
-    /// ```ocaml
-    /// exception RustPanic of string
-    /// let () = Callback.register_exception "rust_panic_exn" (RustPanic "")
-    /// ```
-    /// Otherwise it is `Failure msg`. This function never returns: control
-    /// passes to the nearest OCaml exception handler.
+    /// The exception is `Ocaml_interop_c.Rust_panic msg`, which the
+    /// `ocaml-interop-c` package defines and registers, so every library in
+    /// the program raises the same one. A program that does not link that
+    /// package may register an exception of its own under the same name,
+    /// `"ocaml_interop.rust_panic"`, and otherwise gets `Failure msg`. This
+    /// function never returns: control passes to the nearest OCaml exception
+    /// handler.
     ///
     /// # Safety
     /// The OCaml runtime must be initialized and the current thread must hold

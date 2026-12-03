@@ -3,12 +3,6 @@
    sharing the one OCaml runtime and the one Boxroot (from ocaml_interop_c).
    See docs/multiple-rust-libraries.md. *)
 
-(** The exception both libraries' Rust raises for a panic. Registered once,
-    here; a later change moves it into a shared OCaml module. *)
-exception RustPanic of string
-
-let () = Callback.register_exception "rust_panic_exn" (RustPanic "")
-
 (** What each library's bindings provide; see lib_a/two_libraries_a.ml. *)
 module type LIBRARY = sig
   val install_panic_hook : unit -> unit
@@ -45,19 +39,21 @@ let test_panic_hooks_are_separate () =
   Alcotest.(check bool) "B caught its panic" true caught;
   check_panics "B's panic" (0, 1) panics
 
-(** A panic in an exported function of either library reaches OCaml as
-    [RustPanic] with the panic's message, and only that library counts it. *)
+(** A panic in an exported function of either library reaches OCaml as the
+    one [Ocaml_interop_c.Rust_panic], with the panic's message, and only that
+    library counts it. This program registers no exception, so both copies of
+    ocaml-interop find the one that ocaml_interop_c registers. *)
 let test_panics_raise_rust_panic () =
   let (), panics =
     counting_panics (fun () ->
-        Alcotest.check_raises "A" (RustPanic "from A") (fun () ->
-            A.panic "from A"))
+        Alcotest.check_raises "A" (Ocaml_interop_c.Rust_panic "from A")
+          (fun () -> A.panic "from A"))
   in
   check_panics "A's panic" (1, 0) panics;
   let (), panics =
     counting_panics (fun () ->
-        Alcotest.check_raises "B" (RustPanic "from B") (fun () ->
-            B.panic "from B"))
+        Alcotest.check_raises "B" (Ocaml_interop_c.Rust_panic "from B")
+          (fun () -> B.panic "from B"))
   in
   check_panics "B's panic" (0, 1) panics
 
@@ -69,8 +65,9 @@ let check_nested name (module Outer : LIBRARY) (module Inner : LIBRARY)
   let result, panics =
     counting_panics (fun () ->
         Outer.call_ocaml (fun () ->
-            Alcotest.check_raises (name ^ ": inner panic") (RustPanic "inner")
-              (fun () -> Inner.panic "inner");
+            Alcotest.check_raises (name ^ ": inner panic")
+              (Ocaml_interop_c.Rust_panic "inner") (fun () ->
+                Inner.panic "inner");
             Alcotest.(check bool)
               (name ^ ": inner caught its panic")
               true (Inner.catch_own_panic ());
@@ -135,7 +132,8 @@ let () =
         [
           test_case "Each panic hook sees only its own library's panics"
             `Quick test_panic_hooks_are_separate;
-          test_case "A panic in either library raises RustPanic" `Quick
+          test_case "A panic in either library raises the one Rust_panic"
+            `Quick
             test_panics_raise_rust_panic;
           test_case "Nested calls panic and unwind in both libraries" `Quick
             test_nested_calls;

@@ -36,7 +36,7 @@ this repository's own dune files also call it `ocaml_interop_c`:
 | `ocaml_sys_helpers.c` | This repository: the `ocaml-sys` helper that ocaml-interop calls, written from its declaration |
 | `ocaml_interop_runtime.c` | This repository: `ocaml_interop_runtime_started`. ocaml-interop's build script compiles the same file in a default build |
 | `ocaml_interop.h` | This repository: declares the functions above that ocaml-interop's Rust code calls |
-| `ocaml_interop_c.ml` | This repository: keeps the C objects in the link (see below) |
+| `ocaml_interop_c.ml` | This repository: keeps the C objects in the link, and defines the exception raised for Rust panics (see below) |
 
 ## Using it
 
@@ -61,6 +61,20 @@ linker that reads static archives once, in order (GNU ld), could leave out the
 C, because only the Rust archive, which comes later on the command line, uses
 it. `-linkall` is recorded in the installed `.cma` and `.cmxa`, so programs
 that use the installed library need no extra flags.
+
+## The panic exception
+
+When a Rust function exported with `#[ocaml_interop::export]` panics,
+ocaml-interop raises `Ocaml_interop_c.Rust_panic` with the panic's message.
+This library defines that exception and registers it under the name
+`"ocaml_interop.rust_panic"`, which ocaml-interop's Rust looks up; programs
+do not register anything. Because the program links one copy of this
+library, every Rust library in it raises the same exception, and OCaml code
+can catch a panic from any of them with
+`| exception Ocaml_interop_c.Rust_panic message`. The name and the `string`
+payload are fixed, because every Rust archive built against any version of
+this library relies on them. A program that registers another exception
+under that name replaces this one for every library, so it must not.
 
 When one program links several libraries that each ship such a Rust archive,
 each archive must first hide its copies of Rust std and ocaml-interop, and

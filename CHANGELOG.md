@@ -213,6 +213,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A panic caught by `#[ocaml_interop::export]` raises the exception
+  registered under the name `"ocaml_interop.rust_panic"` instead of
+  `"rust_panic_exn"`. The `ocaml-interop-c` package (c/lib) now defines that
+  exception as `Ocaml_interop_c.Rust_panic of string` and registers it, so a
+  program that links it registers nothing, and every library in it raises
+  the same exception. When each program registered its own, the last
+  registration won, so a library catching its own exception missed panics
+  that another library's Rust raised. This is a breaking change for programs
+  that register `"rust_panic_exn"`, which is no longer looked up: one that
+  links `ocaml-interop-c` must catch `Ocaml_interop_c.Rust_panic` instead,
+  and one that does not must register its exception under the new name, or
+  get `Failure`, as before when nothing was registered.
+
 - ocaml-interop reads and writes unboxed floats (boxed `float` payloads,
   `floatarray` elements and all-float record fields) in Rust instead of
   through `ocaml-sys`'s C helpers `caml_sys_double_val`,
