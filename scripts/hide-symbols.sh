@@ -19,10 +19,14 @@
 # The output is checked before it is written, and the script fails if:
 # - a defined global symbol is not in KEEP_LIST, or a listed symbol is not
 #   defined;
-# - on Linux, a COMDAT section group is left. The final linker keeps only
-#   one copy of each group across all its inputs, so a group surviving in two
-#   libraries (`DW.ref.rust_eh_personality` would) ends up shared by both,
-#   and the second library crashes on its first panic.
+# - on Linux, a COMDAT section group is left, or on Windows, a COMDAT
+#   section. The final linker keeps only one copy of each COMDAT across all
+#   its inputs, so one surviving in two libraries ends up shared by both:
+#   on Linux, `DW.ref.rust_eh_personality` would, and the second library
+#   crashes on its first panic; on Windows, the `.refptr` pointer to
+#   ocaml-interop's thread-local runtime would;
+# - on Windows, the relocatable link or the hiding changed which symbols are
+#   undefined.
 #
 # Platforms:
 # - macOS: a relocatable link with ld64's -exported_symbols_list, which turns
@@ -30,12 +34,18 @@
 #   local. Needs the Xcode command line tools.
 # - Linux: a relocatable link with GNU ld, then binutils objcopy to make
 #   unlisted symbols local and drop the section groups.
-# - Windows (COFF): not supported yet; the script fails.
+# - Windows (MinGW, x86_64 COFF): the same with MinGW binutils, which a
+#   MinGW OCaml installs; COFF has no section groups, so objcopy clears the
+#   COMDAT flag of each section left with one instead. Two workarounds for
+#   GNU ld are needed, both explained below.
 #
 # The tools can be overridden with CC (macOS), LD, OBJCOPY and READELF
-# (Linux), NM and AR. On macOS, NM must be llvm-nm (Xcode's nm is). Each
-# tool's output is written to a file before it is read, so that a tool that
-# fails stops the script instead of passing an empty listing on.
+# (Linux), OBJDUMP (Windows), NM and AR. On macOS, NM must be llvm-nm
+# (Xcode's nm is). On Windows each defaults to its `x86_64-w64-mingw32-`
+# name when that is on PATH, as under Cygwin, and to its plain name
+# otherwise, as under MSYS2. Each tool's output is written to a file before
+# it is read, so that a tool that fails stops the script instead of passing
+# an empty listing on.
 set -eu
 
 usage() {
@@ -60,6 +70,8 @@ output="$3"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 object="$work/hidden.o"
+# The archiver that writes the output; Windows picks MinGW's below.
+archiver="${AR:-ar}"
 
 # The symbols to keep, without comments or blank lines, sorted for `comm`.
 sed -e 's/#.*//' -e 's/[[:space:]]//g' "$keep_list" | grep -v '^$' \
@@ -92,7 +104,76 @@ case "$(uname -s)" in
     awk 'NF >= 3 { print $3 }' "$work/nm" | LC_ALL=C sort -u > "$work/defined"
     ;;
   MINGW* | MSYS* | CYGWIN* | Windows_NT)
-    fail "Windows (COFF) is not supported yet; see docs/multiple-rust-libraries.md"
+    prefix=
+    if command -v x86_64-w64-mingw32-ld > /dev/null 2>&1; then
+      prefix=x86_64-w64-mingw32-
+    fi
+    ld="${LD:-${prefix}ld}"
+    objcopy="${OBJCOPY:-${prefix}objcopy}"
+    objdump="${OBJDUMP:-${prefix}objdump}"
+    nm="${NM:-${prefix}nm}"
+    archiver="${AR:-${prefix}ar}"
+
+    # Rust's windows-gnu std ships split-DWARF `.dwo` members, which hold no
+    # sections. objcopy refuses to rewrite an archive containing them, and no
+    # link reads them, so a working copy of the archive leaves them out.
+    archive="$work/input.a"
+    cp "$input" "$archive"
+    "$archiver" t "$archive" > "$work/members"
+    grep '\.dwo$' "$work/members" > "$work/dwo" || true
+    if [ -s "$work/dwo" ]; then
+      # shellcheck disable=SC2046 # member names hold no spaces
+      "$archiver" d "$archive" $(cat "$work/dwo")
+    fi
+
+    # std references `_tls_used`, the TLS directory that the MinGW runtime
+    # defines, so that the final link gives the program one and runs std's
+    # thread-local destructors. GNU ld (2.40 to 2.44 at least) fails a
+    # relocatable PE link that leaves `_tls_used` undefined ("unable to fill
+    # in DataDictionary[9]"), so it is renamed for that link and back after.
+    tls_alias=hide_symbols_sh_tls_used
+    "$objcopy" --redefine-sym "_tls_used=$tls_alias" "$archive"
+    "$ld" -r -o "$object" --whole-archive "$archive"
+    "$objcopy" --redefine-sym "$tls_alias=_tls_used" "$object"
+
+    "$nm" -u "$object" > "$work/undefined.linked"
+    "$objcopy" --keep-global-symbols="$work/keep" "$object"
+
+    # The relocatable link keeps a few COMDAT sections, such as the
+    # `.refptr.NAME` pointers through which code reaches data, named after
+    # the symbol they point to. Both libraries' copies would have the same
+    # names, so each COMDAT section gets its flags back without the COMDAT
+    # one, from objdump's listing: `objdump -h -w` prints the name in the
+    # second field and the flags from the eighth, up to the COMDAT details.
+    "$objdump" -h -w "$object" > "$work/sections"
+    awk '/LINK_ONCE/ {
+      flags = ""
+      for (i = 8; i <= NF && $i !~ /^\(COMDAT/; i++) {
+        flag = tolower($i)
+        sub(/,$/, "", flag)
+        if (flag != "reloc" && flag !~ /^link_once/) {
+          flags = flags (flags == "" ? "" : ",") flag
+        }
+      }
+      print "--set-section-flags=" $2 "=" flags
+    }' "$work/sections" > "$work/decomdat"
+    if [ -s "$work/decomdat" ]; then
+      "$objcopy" "@$work/decomdat" "$object"
+    fi
+
+    "$objdump" -h -w "$object" > "$work/sections"
+    if grep -q LINK_ONCE "$work/sections"; then
+      fail "COMDAT sections remain in the output"
+    fi
+    "$nm" -u "$object" > "$work/undefined.hidden"
+    if ! cmp -s "$work/undefined.linked" "$work/undefined.hidden"; then
+      fail "hiding changed the output's undefined symbols"
+    fi
+    if grep -q "$tls_alias" "$work/undefined.hidden"; then
+      fail "$tls_alias was not renamed back to _tls_used"
+    fi
+    "$nm" -g --defined-only "$object" > "$work/nm"
+    awk 'NF >= 3 { print $3 }' "$work/nm" | LC_ALL=C sort -u > "$work/defined"
     ;;
   *)
     fail "unsupported platform: $(uname -s)"
@@ -117,5 +198,5 @@ fi
 # Written beside the output and renamed, so a failure never leaves a partial
 # archive where a build expects a finished one.
 rm -f "$output.tmp"
-"${AR:-ar}" rcs "$output.tmp" "$object"
+"$archiver" rcs "$output.tmp" "$object"
 mv "$output.tmp" "$output"

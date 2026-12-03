@@ -57,17 +57,10 @@ jobs:
       - run: opam install dune alcotest
       - name: Build, hide symbols and run the two-library test
         run: opam exec -- dune build @testing/two-libraries/runtest
-      # TEMPORARY: what the Windows environment provides, for the hiding step.
-      - name: Inspect the Windows toolchain
+      # TEMPORARY: the program's import table, to check that each library's
+      # own import descriptors for Rust std's raw-dylib imports survive.
+      - name: Inspect the Windows program's imports
         if: always() && runner.os == 'Windows'
         run: |
-          uname -a
-          for t in ld objcopy nm objdump ar x86_64-w64-mingw32-ld x86_64-w64-mingw32-objcopy x86_64-w64-mingw32-nm x86_64-w64-mingw32-objdump x86_64-w64-mingw32-ar x86_64-w64-mingw32-gcc; do
-            printf '%s: ' "$t"; command -v "$t" || echo missing
-          done
-          x86_64-w64-mingw32-ld --version | head -1 || true
-          opam exec -- sh -c 'uname -s; command -v ld objcopy x86_64-w64-mingw32-objcopy cargo' || true
-          a=_build/default/testing/two-libraries/lib_a/target/x86_64-pc-windows-gnu/debug/libtwo_libraries_a.a
-          ls -l "$a" || true
-          x86_64-w64-mingw32-objdump -h "$a" | grep -c -i comdat || true
-          x86_64-w64-mingw32-objdump -h "$a" | grep -i -B1 'personality\|eh_frame\|pdata\|xdata' | head -40 || true
+          exe=_build/default/testing/two-libraries/two_libraries.exe
+          x86_64-w64-mingw32-objdump -p "$exe" | sed -n '/The Import Tables/,/^$/p;/DLL Name/,/^$/p' | head -150

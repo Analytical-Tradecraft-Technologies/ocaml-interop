@@ -39,7 +39,8 @@
    (progn
     (run cp dune-Cargo.toml Cargo.toml)
     (run cargo build --color never --target x86_64-pc-windows-gnu)
-    (run cp target/x86_64-pc-windows-gnu/debug/libtwo_libraries_a.a
+    (run sh ../../../scripts/hide-symbols.sh
+      target/x86_64-pc-windows-gnu/debug/libtwo_libraries_a.a exports
       libtwo_libraries_a_rust.a)))))
 
 (library
