@@ -16,6 +16,9 @@ rm -rf "$work"
 mkdir -p "$work"
 cp -R "$repo/testing/prebuilt-caller/." "$work/"
 cp -R "$repo/c/lib" "$work/ocaml_interop_c"
+# c/lib declares the ocaml-interop-c package, which needs its opam file at
+# the project root.
+cp "$repo/ocaml-interop-c.opam" "$work/"
 cp "$repo/testing/ocaml-caller/ocaml_rust_caller.ml" "$work/"
 cp "$artifacts/libcallable_rust.a" "$work/rust/"
 

@@ -25,7 +25,9 @@ the `without-ocamlopt` feature, ocaml-interop compiles no C and never runs
 as long as the final link provides this C, compiled for the OCaml version
 doing that link.
 
-`c/lib` is a dune library, `ocaml_interop_c`, that provides it:
+`c/lib` is a dune library that provides it. It is installed as the opam
+package and findlib library `ocaml-interop-c` (`../ocaml-interop-c.opam`), and
+this repository's own dune files also call it `ocaml_interop_c`:
 
 | File | Origin |
 | --- | --- |
@@ -42,14 +44,23 @@ doing that link.
    ocaml-interop with `default-features = false` and the `without-ocamlopt`
    feature. No OCaml is needed for this step, so one archive per platform
    serves every OCaml version.
-2. In the dune library that links that archive, add `ocaml_interop_c` to
-   `libraries`.
+2. Add `ocaml-interop-c` to the `depends` of the OCaml library's opam file.
+   It is not in the opam repository, so pin it from this repository first:
+   `opam pin add ocaml-interop-c git+https://github.com/Analytical-Tradecraft-Technologies/ocaml-interop.git`.
+3. In the dune library that links that archive, add `ocaml-interop-c` to
+   `libraries`. Nothing else is needed: the program only links this C, so no
+   header is installed, and the Rust archive declares the functions itself.
+
+When several such libraries are linked into one program, each depends on the
+same package, so the program gets one copy of the C, compiled for its OCaml
+version.
 
 The library is linked with `-linkall`, and its module calls a C function that
 refers to Boxroot and to `ocaml_interop_runtime_started`. Without that, a
 linker that reads static archives once, in order (GNU ld), could leave out the
 C, because only the Rust archive, which comes later on the command line, uses
-it.
+it. `-linkall` is recorded in the installed `.cma` and `.cmxa`, so programs
+that use the installed library need no extra flags.
 
 ## Rust declarations
 

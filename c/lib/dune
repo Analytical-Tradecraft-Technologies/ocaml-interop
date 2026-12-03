@@ -1,9 +1,25 @@
 ; See ../README.md. The library is linked whole (-linkall) so that its module,
 ; which keeps the C objects in the link, is never dropped.
+;
+; Installed as the opam package and findlib library `ocaml-interop-c`
+; (../../ocaml-interop-c.opam), so that every library whose Rust is built with
+; `without-ocamlopt` can depend on it and an executable links one copy of this
+; C. Inside this repository, `ocaml_interop_c` still names it. -linkall is
+; recorded in the installed archives, so it also applies to programs that
+; link the installed library.
 
 (library
  (name ocaml_interop_c)
+ (public_name ocaml-interop-c)
  (library_flags (-linkall))
  (foreign_stubs
   (language c)
   (names boxroot ocaml_hooks platform ocaml_sys_helpers ocaml_interop_runtime)))
+
+; The installed objects include Boxroot, whose MIT licence asks for its notice
+; to be distributed with it. dune already installs the repository's LICENSE.
+
+(install
+ (package ocaml-interop-c)
+ (section doc)
+ (files BOXROOT-LICENSE))

@@ -1,0 +1,30 @@
+name: opam package
+
+# Checks ocaml-interop-c.opam, the package that installs c/lib (see
+# c/README.md): opam lint, then an install through the opam file's own build
+# instructions, with c/lib's tests, on the oldest compiler the file accepts.
+# per-version-c.yml tests the same C in place on every compiler and platform.
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+  # Runs the same checks on each merge queue entry before it lands.
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  ocaml-interop-c:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup OCaml 5.2.1
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.2.1"
+      - name: Lint the opam file
+        run: opam lint ocaml-interop-c.opam
+      - name: Install the package and run its tests
+        run: opam install --yes --with-test ./ocaml-interop-c.opam

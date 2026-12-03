@@ -10,3 +10,5 @@ Cargo.lock
 _build
 .vscode
 tmp
+# Written to the project root by `dune build -p <package>` (opam builds).
+*.install

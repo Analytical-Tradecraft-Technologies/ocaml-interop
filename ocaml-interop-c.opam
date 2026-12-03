@@ -1,0 +1,40 @@
+# The C in c/lib, packaged on its own so that every OCaml library whose Rust
+# code is built once with ocaml-interop's `without-ocamlopt` feature can depend
+# on it, and an executable that links several such libraries gets one copy.
+# Hand-written rather than generated from dune-project, which would need its
+# own copy of this metadata. See c/README.md.
+opam-version: "2.0"
+synopsis: "C that Rust code built once with ocaml-interop needs at the final link"
+description: """
+ocaml-interop's Rust code, built with `default-features = false` and the
+`without-ocamlopt` feature, compiles no C and runs no OCaml compiler, so one
+Rust archive serves every supported OCaml version. The final link must then
+provide the C that this Rust expects: Boxroot, the helpers that the ocaml-sys
+crate declares, and ocaml-interop's runtime helper. This package compiles that
+C for the OCaml version of the switch. A library that links such a Rust
+archive depends on this package and lists `ocaml-interop-c` in its dune
+`libraries`."""
+maintainer: "Analytical Tradecraft Technologies"
+authors: [
+  "Bruno Deferrari"
+  "Guillaume Munch-Maccagnoni"
+  "Gabriel Scherer"
+  "ocaml-interop contributors"
+]
+# Both this repository and the vendored Boxroot C (c/lib/BOXROOT-LICENSE) are
+# MIT.
+license: "MIT"
+homepage: "https://github.com/Analytical-Tradecraft-Technologies/ocaml-interop"
+bug-reports: "https://github.com/Analytical-Tradecraft-Technologies/ocaml-interop/issues"
+dev-repo: "git+https://github.com/Analytical-Tradecraft-Technologies/ocaml-interop.git"
+depends: [
+  # The oldest compiler that CI tests c/lib with.
+  "ocaml" {>= "5.2"}
+  # dune-project's `(lang dune 2.6)`.
+  "dune" {>= "2.6"}
+]
+build: [
+  # c/test checks Boxroot, the ocaml-sys helpers and the runtime helper on
+  # this switch's compiler.
+  ["dune" "build" "-p" name "-j" jobs "@install" "@c/runtest" {with-test}]
+]
