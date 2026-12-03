@@ -46,6 +46,10 @@ linker that reads static archives once, in order (GNU ld), could leave out the
 C, because only the Rust archive, which comes later on the command line, uses
 it.
 
+When one program links several libraries that each ship such a Rust archive,
+each archive must first hide its copies of Rust std and ocaml-interop, and
+this library is the C they share. See `docs/multiple-rust-libraries.md`.
+
 ## Updating Boxroot
 
 The C must match the `ocaml-boxroot-sys` version in `Cargo.lock`, because the
