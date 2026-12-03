@@ -22,6 +22,15 @@ ocaml-boxroot-sys = { version = "0.4.0", default-features = false }
 static_assertions = "1.1.0"
 ocaml-interop-derive = { path = "derive", version = "0.12.0" }
 
+[build-dependencies]
+# Compile c/lib/ocaml_interop_runtime.c in builds that can run ocamlopt.
+# `ocaml-sys` gives the build script the OCaml headers directory it found
+# (`ocaml_sys::PATH`), so the C is compiled against the same headers as
+# `ocaml-sys`'s own C. The `without-ocamlopt` feature below applies to this
+# dependency too, so it then runs no OCaml compiler either.
+cc = "1.0"
+ocaml-sys = "0.26"
+
 [features]
 default = ["boxroot"]
 boxroot = ["ocaml-boxroot-sys/bundle-boxroot"]

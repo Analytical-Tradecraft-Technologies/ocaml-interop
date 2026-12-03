@@ -6,11 +6,17 @@ ocaml-interop's Rust code needs some C that reads OCaml's headers:
   functions' arguments.
 - **Five helpers that the `ocaml-sys` crate declares** (`caml_sys_double_val`
   and friends), which wrap macros Rust cannot call.
+- **`ocaml_interop_runtime_started`**, which ocaml-interop itself declares. It
+  reads the runtime's count of running domains, which only OCaml's internal
+  headers expose, so `OCamlRuntime::with_domain_lock` can refuse to run before
+  the runtime has started. Compiled per version, a future OCaml that changes
+  that internal fails to compile this C, instead of every Rust archive
+  failing to link or reading the wrong memory.
 
-By default, the build scripts of `ocaml-boxroot-sys` and `ocaml-sys` compile
-that C with whichever `ocamlopt` they find, so the Rust build depends on the
-OCaml version. Built with `default-features = false` and the
-`without-ocamlopt` feature, ocaml-interop compiles no C and never runs
+By default, the build scripts of `ocaml-boxroot-sys`, `ocaml-sys` and
+ocaml-interop compile that C with whichever `ocamlopt` they find, so the Rust
+build depends on the OCaml version. Built with `default-features = false` and
+the `without-ocamlopt` feature, ocaml-interop compiles no C and never runs
 `ocamlopt`. The Rust archive then works with every supported OCaml version,
 as long as the final link provides this C, compiled for the OCaml version
 doing that link.
@@ -22,6 +28,7 @@ doing that link.
 | `boxroot.c`, `boxroot.h`, `ocaml_hooks.c`, `ocaml_hooks.h`, `platform.h` | Boxroot, copied unchanged from the `ocaml-boxroot-sys` 0.4.0 crate (MIT, see `BOXROOT-LICENSE`) |
 | `platform.c` | The same, plus `../boxroot-windows.patch`: MinGW has no `posix_memalign`, so Windows uses `_aligned_malloc` and `_aligned_free` |
 | `ocaml_sys_helpers.c` | This repository: the `ocaml-sys` helpers, written from their declarations |
+| `ocaml_interop_runtime.c` | This repository: `ocaml_interop_runtime_started`. ocaml-interop's build script compiles the same file in a default build |
 | `ocaml_interop_c.ml` | This repository: keeps the C objects in the link (see below) |
 
 ## Using it
@@ -34,9 +41,10 @@ doing that link.
    `libraries`.
 
 The library is linked with `-linkall`, and its module calls a C function that
-refers to Boxroot. Without that, a linker that reads static archives once, in
-order (GNU ld), could leave out the C, because only the Rust archive, which
-comes later on the command line, uses it.
+refers to Boxroot and to `ocaml_interop_runtime_started`. Without that, a
+linker that reads static archives once, in order (GNU ld), could leave out the
+C, because only the Rust archive, which comes later on the command line, uses
+it.
 
 ## Updating Boxroot
 

@@ -1,6 +1,8 @@
 (* Checks the per-version C on the compiler that builds it: Boxroot roots keep
    values alive and up to date across minor and major collections, compaction,
-   and several domains, and the ocaml-sys helpers read and write floats. *)
+   and several domains, the ocaml-sys helpers read and write floats, and the
+   runtime helper reports that the runtime has started, from the main domain
+   and from another. *)
 
 external root : string -> int = "test_root_create"
 external get : int -> string = "test_root_get"
@@ -11,6 +13,8 @@ external double_field : float array -> int -> float = "test_double_field"
 
 external store_double_field : float array -> int -> float -> unit
   = "test_store_double_field"
+
+external runtime_started : unit -> bool = "test_runtime_started"
 
 let check what ok = if not ok then failwith ("check failed: " ^ what)
 
@@ -44,4 +48,7 @@ let () =
   check "Double_flat_field" (double_field floats 1 = 1.5);
   store_double_field floats 2 9.75;
   check "Store_double_flat_field" (floats.(2) = 9.75);
+  check "runtime started (main domain)" (runtime_started ());
+  check "runtime started (other domain)"
+    (Domain.join (Domain.spawn runtime_started));
   print_endline "ocaml_interop_c: all checks passed"

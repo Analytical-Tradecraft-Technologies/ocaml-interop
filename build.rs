@@ -3,9 +3,49 @@
 
 const OCAML_INTEROP_NO_CAML_STARTUP: &str = "OCAML_INTEROP_NO_CAML_STARTUP";
 
+/// The C that ocaml-interop's Rust code calls to read OCaml runtime state
+/// that is only reachable through the runtime's internal headers.
+const RUNTIME_HELPERS_C: &str = "c/lib/ocaml_interop_runtime.c";
+
 fn main() {
     println!("cargo:rerun-if-env-changed={OCAML_INTEROP_NO_CAML_STARTUP}",);
     if std::env::var(OCAML_INTEROP_NO_CAML_STARTUP).is_ok() {
         println!("cargo:rustc-cfg=feature=\"no-caml-startup\"");
     }
+
+    // With `without-ocamlopt`, Cargo must not run or read an OCaml compiler,
+    // so the final link gets this C from the `ocaml_interop_c` dune library
+    // (c/lib), compiled for the OCaml version doing that link.
+    if std::env::var_os("CARGO_FEATURE_WITHOUT_OCAMLOPT").is_none() {
+        compile_runtime_helpers();
+    }
+}
+
+/// Compiles [`RUNTIME_HELPERS_C`] against the OCaml headers in
+/// `ocaml_sys::PATH`: the directory that `ocaml-sys`'s build script found
+/// (from `OCAML_WHERE_PATH`, or `ocamlopt -where`) and compiled its own C
+/// against. Taking it from there runs no program here, and keeps both pieces
+/// of C on one OCaml version.
+///
+/// This script reruns when that directory changes, because the constant is
+/// part of the `ocaml-sys` build dependency, which then rebuilds this script.
+///
+/// # Panics
+///
+/// Panics if `ocaml-sys` found no headers directory or the C does not
+/// compile, which fails the build: the Rust code needs this C at link time.
+fn compile_runtime_helpers() {
+    println!("cargo:rerun-if-changed={RUNTIME_HELPERS_C}");
+
+    let ocaml_where = ocaml_sys::PATH.trim();
+    assert!(
+        !ocaml_where.is_empty(),
+        "ocaml-sys found no OCaml headers directory; install OCaml, set \
+         OCAML_WHERE_PATH, or build with the `without-ocamlopt` feature"
+    );
+
+    cc::Build::new()
+        .include(ocaml_where)
+        .file(RUNTIME_HELPERS_C)
+        .compile("ocaml-interop-runtime");
 }

@@ -29,17 +29,25 @@ void caml_sys_store_double_field(value v, mlsize_t i, double d)
    two are otherwise identical. */
 caml_domain_state *caml_sys_get_domain_state(void) { return Caml_state_opt; }
 
+/* Defined in ocaml_interop_runtime.c; ocaml-interop declares it on the Rust
+   side. */
+int ocaml_interop_runtime_started(void);
+
 /* Called once by the library's OCaml module when the program starts. Its only
-   job is to make the linker keep this object and boxroot.c. They are linked
-   from the library's static archive, and their symbols are otherwise only
-   used by the Rust archive. A linker that reads archives once, in order,
-   such as GNU ld, would drop them if that archive comes later on the command
-   line. Referring to boxroot_setup from here, and to this function from
-   OCaml, keeps both objects (boxroot.c in turn needs the other two files). */
+   job is to make the linker keep this object, boxroot.c and
+   ocaml_interop_runtime.c. They are linked from the library's static archive,
+   and their symbols are otherwise only used by the Rust archive. A linker that
+   reads archives once, in order, such as GNU ld, would drop them if that
+   archive comes later on the command line. Referring to boxroot_setup and
+   ocaml_interop_runtime_started from here, and to this function from OCaml,
+   keeps all three objects (boxroot.c in turn needs the other two Boxroot
+   files). */
 value ocaml_interop_c_link(value unit)
 {
-  static bool (*volatile keep)(void) = &boxroot_setup;
-  (void)keep;
+  static bool (*volatile keep_boxroot)(void) = &boxroot_setup;
+  static int (*volatile keep_runtime)(void) = &ocaml_interop_runtime_started;
+  (void)keep_boxroot;
+  (void)keep_runtime;
   (void)unit;
   return Val_unit;
 }

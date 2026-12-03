@@ -6,7 +6,7 @@ use std::{
     cell::UnsafeCell,
     marker::PhantomData,
     ops::{Deref, DerefMut},
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 use crate::{memory::OCamlRef, value::OCaml};
@@ -16,10 +16,11 @@ extern "C" {
     // release; declared here because `ocaml-sys` does not bind it.
     fn caml_enter_blocking_section_no_pending();
 
-    // The number of OCaml domains running, an `atomic_uintnat` that the
-    // runtime exports in OCaml 5.2 through 5.5 (`caml/domain.h`, under
-    // `CAML_INTERNALS`). `AtomicUsize` has the same size and alignment.
-    static caml_num_domains_running: AtomicUsize;
+    // Defined in c/lib/ocaml_interop_runtime.c, which reads a runtime
+    // internal and so is compiled for the OCaml version that links the
+    // program: by this crate's build script, or with `without-ocamlopt` by the
+    // `ocaml_interop_c` dune library. Nonzero once the runtime has started.
+    fn ocaml_interop_runtime_started() -> std::os::raw::c_int;
 }
 
 /// Releases the runtime lock held by the calling thread without running
@@ -202,17 +203,18 @@ static RUNTIME_SHUT_DOWN: AtomicBool = AtomicBool::new(false);
 /// when the thread is already registered, and entering a runtime that is not
 /// running dereferences null runtime state.
 ///
-/// The runtime counts its running domains, and `caml_startup` starts the main
-/// one, so a count of zero means it has not started. That covers programs
-/// whose main function is OCaml as well as [`OCamlRuntime::init`]. The count
-/// cannot tell that the runtime has shut down, because `caml_shutdown` leaves
-/// the last domain counted (`caml_domain_terminate` in runtime/domain.c), so
-/// shutdown is tracked by [`RUNTIME_SHUT_DOWN`].
+/// Whether the runtime has started comes from the runtime's count of running
+/// domains, read by `ocaml_interop_runtime_started`: `caml_startup` starts the
+/// main domain, so a count of zero means it has not started. That covers
+/// programs whose main function is OCaml as well as [`OCamlRuntime::init`].
+/// The count cannot tell that the runtime has shut down, because
+/// `caml_shutdown` leaves the last domain counted (`caml_domain_terminate` in
+/// runtime/domain.c), so shutdown is tracked by [`RUNTIME_SHUT_DOWN`].
 fn runtime_is_running() -> bool {
-    // SAFETY: the counter is a static in the OCaml runtime, which is linked
-    // into every program that uses this crate, and it is only accessed
-    // atomically.
-    let started = unsafe { caml_num_domains_running.load(Ordering::Acquire) } > 0;
+    // SAFETY: the helper takes no arguments, only loads the runtime's counter
+    // atomically, and may be called from any thread, before the runtime has
+    // started and without the runtime lock.
+    let started = unsafe { ocaml_interop_runtime_started() } != 0;
     started && !RUNTIME_SHUT_DOWN.load(Ordering::Acquire)
 }
 

@@ -6,4 +6,4 @@
  (library_flags (-linkall))
  (foreign_stubs
   (language c)
-  (names boxroot ocaml_hooks platform ocaml_sys_helpers)))
+  (names boxroot ocaml_hooks platform ocaml_sys_helpers ocaml_interop_runtime)))

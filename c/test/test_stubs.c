@@ -1,5 +1,5 @@
-/* Test stubs that drive the vendored Boxroot and the ocaml-sys helpers
-   directly from OCaml, without any Rust. Roots live in a fixed table and are
+/* Test stubs that drive the vendored Boxroot, the ocaml-sys helpers and
+   ocaml-interop's runtime helper directly from OCaml, without any Rust. Roots live in a fixed table and are
    identified by their index, which test code passes back and forth. */
 
 #define CAML_NAME_SPACE
@@ -16,6 +16,10 @@ double caml_sys_double_val(value v);
 void caml_sys_store_double_val(value v, double d);
 double caml_sys_double_field(value v, mlsize_t i);
 void caml_sys_store_double_field(value v, mlsize_t i, double d);
+
+/* Defined in ocaml_interop_runtime.c; ocaml-interop declares it on the Rust
+   side. */
+int ocaml_interop_runtime_started(void);
 
 #define MAX_ROOTS 65536
 
@@ -72,4 +76,12 @@ value test_store_double_field(value array, value index, value d)
 {
   caml_sys_store_double_field(array, Long_val(index), Double_val(d));
   return Val_unit;
+}
+
+/* Whether ocaml_interop_runtime_started reports the running runtime, which
+   it must from inside an OCaml program. */
+value test_runtime_started(value unit)
+{
+  (void)unit;
+  return Val_bool(ocaml_interop_runtime_started() != 0);
 }
