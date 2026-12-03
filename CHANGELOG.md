@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     * Functions cannot have generic parameters.
     * Functions cannot be variadic.
 - `ocaml-interop-inspect` crate to inspect runtime OCaml values.
+- The `ocaml-interop-c` opam package, which installs the `c/lib` dune library
+  under that findlib name. Several OCaml libraries whose Rust is built once
+  with `without-ocamlopt` can depend on it, so a program that links them gets
+  one copy of the C they need, compiled for its OCaml version. See c/README.md.
 - **Derive macros for automatic trait implementation**: New derive macros in the `ocaml-interop-derive` crate:
     * `#[derive(ToOCaml)]` - Automatically generates `ToOCaml` trait implementations for structs and enums.
     * `#[derive(FromOCaml)]` - Automatically generates `FromOCaml` trait implementations for structs and enums.
