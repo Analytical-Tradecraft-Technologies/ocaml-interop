@@ -1,6 +1,6 @@
 (* Library A of the two-library test: bindings to its Rust functions, which
    ../shared/library.rs defines and src/lib.rs names. The Rust raises
-   panics as the exception registered as "rust_panic_exn". *)
+   panics as Ocaml_interop_c.Rust_panic. *)
 
 (** Makes library A's Rust panic hook count panics instead of printing them. *)
 external install_panic_hook : unit -> unit

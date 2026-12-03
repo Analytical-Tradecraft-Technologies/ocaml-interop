@@ -452,7 +452,7 @@ mod panic_cleanup {
     }
 
     /// Panics with a `CountsDrop` payload when `should_panic` is true, which
-    /// OCaml sees as a `RustPanic`.
+    /// OCaml sees as `Rust_panic`.
     #[ocaml_interop::export]
     pub fn rust_panic_with_counted_payload(cr: &mut OCamlRuntime, should_panic: OCaml<bool>) {
         let should_panic: bool = should_panic.to_rust();
@@ -649,7 +649,7 @@ pub fn rust_executor_job_errors(
 
 /// Calls `with_domain_lock` from inside an exported function, where this
 /// thread already holds the runtime lock. That call must panic, which OCaml
-/// sees as the registered `RustPanic` exception; if it ever returned, this
+/// sees as `Rust_panic`; if it ever returned, this
 /// function would return `x + 1`.
 ///
 /// A watchdog thread ends the process if the nested call has not returned
