@@ -1,5 +1,5 @@
 /* Declarations of the C functions that this repository writes for
-   ocaml-interop's Rust code to call, and of the setup mutex and the helper
+   ocaml-interop's Rust code to call, and of the setup mutex and the helpers
    that only this C uses. Boxroot, which the Rust code also calls, declares
    its own functions in boxroot.h.
 
@@ -77,6 +77,14 @@ int ocaml_interop_registered_thread_count(void);
    setup mutex. Rust does not call it, so it is not in
    src/c_ffi/generated.rs. */
 int ocaml_interop_other_registered_thread_count(void);
+
+/* Prints [message], prefixed with "ocaml-interop-c: ", to stderr and aborts
+   the process. Defined in ocaml_interop_threads.c. For violated invariants
+   only (a programmer error, or the OCaml runtime detaching a thread behind
+   this C's back), where continuing would run OCaml in the wrong state and
+   corrupt memory instead of failing. Rust does not call it, so it is not in
+   src/c_ffi/generated.rs. */
+void ocaml_interop_fatal(const char *message);
 
 /* The core's global setup mutex, for one-time and process-wide setup in this
    C. Rust does not call these, so they are not in src/c_ffi/generated.rs.

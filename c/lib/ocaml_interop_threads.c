@@ -57,12 +57,8 @@
 
 #include "ocaml_interop.h"
 
-/* Prints [message], prefixed with this library's name, and aborts the
-   process. Used for violated invariants (a programmer error, or the OCaml
-   runtime detaching a thread behind this file's back): continuing would run
-   OCaml on a thread in the wrong state, which corrupts memory instead of
-   failing. */
-static void fatal(const char *message)
+/* Declared, and documented, in ocaml_interop.h. */
+void ocaml_interop_fatal(const char *message)
 {
   fprintf(stderr, "ocaml-interop-c: %s\n", message);
   fflush(stderr);
@@ -92,13 +88,13 @@ static pthread_mutex_t setup_mutex = PTHREAD_MUTEX_INITIALIZER;
 void ocaml_interop_setup_lock(void)
 {
   if (pthread_mutex_lock(&setup_mutex) != 0)
-    fatal("cannot lock the setup mutex");
+    ocaml_interop_fatal("cannot lock the setup mutex");
 }
 
 void ocaml_interop_setup_unlock(void)
 {
   if (pthread_mutex_unlock(&setup_mutex) != 0)
-    fatal("cannot unlock the setup mutex");
+    ocaml_interop_fatal("cannot unlock the setup mutex");
 }
 #endif
 
@@ -140,12 +136,12 @@ static void ensure_slot(void)
 #if defined(_WIN32)
     slot = TlsAlloc();
     if (slot == TLS_OUT_OF_INDEXES)
-      fatal("cannot allocate a thread-local storage index");
+      ocaml_interop_fatal("cannot allocate a thread-local storage index");
 #else
     /* No destructor: the value must survive until the thread is gone, and
        there is nothing to free. */
     if (pthread_key_create(&slot, NULL) != 0)
-      fatal("cannot create a thread-specific data key");
+      ocaml_interop_fatal("cannot create a thread-specific data key");
 #endif
     atomic_store_explicit(&slot_created, 1, memory_order_release);
   }
@@ -175,10 +171,10 @@ static void set_state(uintptr_t state)
   ensure_slot();
 #if defined(_WIN32)
   if (!TlsSetValue(slot, (LPVOID)state))
-    fatal("cannot store a thread's registration state");
+    ocaml_interop_fatal("cannot store a thread's registration state");
 #else
   if (pthread_setspecific(slot, (void *)state) != 0)
-    fatal("cannot store a thread's registration state");
+    ocaml_interop_fatal("cannot store a thread's registration state");
 #endif
 }
 
@@ -189,7 +185,7 @@ static void count_registered_thread(int delta)
   int updated = registered_threads + delta;
   if (updated >= 0) registered_threads = updated;
   ocaml_interop_setup_unlock();
-  if (updated < 0) fatal("more threads unregistered than registered");
+  if (updated < 0) ocaml_interop_fatal("more threads unregistered than registered");
 }
 
 int ocaml_interop_thread_acquire(void)
@@ -197,7 +193,7 @@ int ocaml_interop_thread_acquire(void)
   uintptr_t state = get_state();
   uintptr_t count = state >> 1;
   if (count >= MAX_ACQUIRES)
-    fatal("ocaml_interop_thread_acquire: too many acquires on one thread");
+    ocaml_interop_fatal("ocaml_interop_thread_acquire: too many acquires on one thread");
   if (count > 0 || (state & REGISTERED_HERE)) {
     /* Already acquired on this thread, or still registered by this file
        after a final release that could not unregister (see
@@ -220,7 +216,7 @@ void ocaml_interop_thread_release(void)
   uintptr_t state = get_state();
   uintptr_t count = state >> 1;
   if (count == 0)
-    fatal("ocaml_interop_thread_release called more often than "
+    ocaml_interop_fatal("ocaml_interop_thread_release called more often than "
           "ocaml_interop_thread_acquire on this thread");
   if (count > 1 || !(state & REGISTERED_HERE)) {
     set_state(((count - 1) << 1) | (state & REGISTERED_HERE));
@@ -240,7 +236,7 @@ void ocaml_interop_thread_release(void)
   set_state(0);
   /* Unregistering takes the domain lock, so the setup mutex is not held. */
   if (caml_c_thread_unregister() != 1)
-    fatal("ocaml_interop_thread_release: the thread was unregistered from "
+    ocaml_interop_fatal("ocaml_interop_thread_release: the thread was unregistered from "
           "OCaml by something else while ocaml-interop still had it "
           "registered");
   count_registered_thread(-1);

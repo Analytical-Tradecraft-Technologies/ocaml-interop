@@ -42,8 +42,6 @@
    to be checked again after an upgrade. */
 
 #include <stdatomic.h>
-#include <stdio.h>
-#include <stdlib.h>
 
 #define CAML_NAME_SPACE
 #define CAML_INTERNALS
@@ -63,15 +61,6 @@
    external linkage in Boxroot 0.4.0; an upgrade that renamed or removed it
    fails to link instead of misbehaving. */
 extern _Thread_local void *bxr_cached_domain_state;
-
-/* Prints [message], prefixed with this library's name, and aborts the
-   process. For violated invariants only. */
-static void fatal(const char *message)
-{
-  fprintf(stderr, "ocaml-interop-c: %s\n", message);
-  fflush(stderr);
-  abort();
-}
 
 /* The domain termination hook that was installed when the teardown installed
    its own, which is Boxroot's (Boxroot installs its hook when it is set up,
@@ -167,13 +156,13 @@ value ocaml_interop_c_teardown(value unit)
      otherwise a later root would set it up again. Setting up only fails
      without the domain lock, which every caller holds. */
   if (boxroot_status() == BOXROOT_NOT_SETUP && !boxroot_setup())
-    fatal("Ocaml_interop_c.teardown: cannot set Boxroot up");
+    ocaml_interop_fatal("Ocaml_interop_c.teardown: cannot set Boxroot up");
   /* The hook goes in before the state is freed, so that there is no moment
      at which a domain could end with only Boxroot's hook installed. (Only
      the caller's domain is running, so none can end meanwhile anyway.) */
   install_termination_hook();
   boxroot_teardown();
   if (boxroot_status() != BOXROOT_TORE_DOWN)
-    fatal("Ocaml_interop_c.teardown: Boxroot is not torn down");
+    ocaml_interop_fatal("Ocaml_interop_c.teardown: Boxroot is not torn down");
   return Val_unit;
 }
