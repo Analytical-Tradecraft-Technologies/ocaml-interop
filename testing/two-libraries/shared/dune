@@ -1,0 +1,25 @@
+; The system libraries that each library's Rust archive needs at the final
+; link, as rustc reports them with `--print native-static-libs`, written as
+; a dune ordered set that ../lib_a/dune and ../lib_b/dune include in their
+; c_library_flags.
+;
+; On Linux and macOS the OCaml compiler already links everything Rust std
+; needs. MinGW OCaml does not link the Windows libraries below, which rustc
+; lists for x86_64-pc-windows-gnu (checked with Rust 1.94 and 1.100); a newer
+; Rust that needs another one fails the Windows link until it is added.
+
+(rule
+ (enabled_if
+  (<> %{os_type} Win32))
+ (targets native_libs.sexp)
+ (action
+  (write-file native_libs.sexp "()")))
+
+(rule
+ (enabled_if
+  (= %{os_type} Win32))
+ (targets native_libs.sexp)
+ (action
+  (write-file
+   native_libs.sexp
+   "(-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -lsynchronization)")))

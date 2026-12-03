@@ -4,9 +4,6 @@ name: Two libraries
 # staticlib and so its own copy of Rust std and ocaml-interop, after
 # scripts/hide-symbols.sh has made every symbol but each library's entry
 # points local. See testing/two-libraries and docs/multiple-rust-libraries.md.
-#
-# Windows is not covered: the script does not support COFF yet, and the test
-# is disabled there.
 on:
   push:
     branches: [ master ]
@@ -16,6 +13,13 @@ on:
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    # Adds `-o pipefail` to GitHub's default `bash -e`. On Windows this is
+    # the Cygwin bash that setup-ocaml installs, whose PATH gives the test's
+    # dune rules `sh`, `cp` and the MinGW binutils.
+    shell: bash
 
 jobs:
   test:
@@ -33,16 +37,24 @@ jobs:
           # unstarted, with GitHub reporting macOS arm64 runner capacity constraints.
           - os: macos-15
             ocaml-version: "5.5.1"
+          # setup-ocaml's Windows compiler is MinGW, so the test's dune rules
+          # build the Rust for the GNU target.
+          - os: windows-latest
+            ocaml-version: "5.5.1"
+            rust-target: x86_64-pc-windows-gnu
     steps:
       - uses: actions/checkout@v4
-      - name: Setup OCaml ${{ matrix.ocaml-version }}
-        uses: ocaml/setup-ocaml@v3
-        with:
-          ocaml-compiler: ${{ matrix.ocaml-version }}
+      # Rust first, so that on Windows rustup runs before setup-ocaml puts
+      # Cygwin on PATH.
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
+          targets: ${{ matrix.rust-target }}
+      - name: Setup OCaml ${{ matrix.ocaml-version }}
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: ${{ matrix.ocaml-version }}
       - run: opam install dune alcotest
       - name: Build, hide symbols and run the two-library test
         run: opam exec -- dune build @testing/two-libraries/runtest

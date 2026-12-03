@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     * `#[derive(FromOCaml)]` - Automatically generates `FromOCaml` trait implementations for structs and enums.
     * `#[derive(OCamlDescriber)]` - Automatically generates `OCamlDescriber` trait implementations for type name description.
 - **Default type mappings**: `DefaultOCamlMapping` and `DefaultRustMapping` traits for automatic type inference in derive macros.
+- `scripts/hide-symbols.sh` also supports Windows (MinGW, x86_64 COFF), with
+  MinGW binutils, and the two-library test in `testing/two-libraries` runs
+  there too. On COFF the script also clears the COMDAT flag of the sections
+  the relocatable link leaves with one, so that the final link cannot share
+  them between libraries, and fails if any is left.
 - **Flexible function parameters**: OCaml functions can now accept both `OCamlRef` arguments and convertible Rust values.
 - `OCamlExecutor`: threads that must not enter the OCaml runtime, such as
   async runtime workers, submit closures that a worker running on an OCaml
