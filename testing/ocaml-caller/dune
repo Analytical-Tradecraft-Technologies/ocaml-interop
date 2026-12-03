@@ -23,10 +23,13 @@
 ; which runs Boxroot's domain termination hook. MallocScribble (macOS) and
 ; MALLOC_PERTURB_ (glibc) fill freed memory, so a hook that read the freed
 ; Boxroot state would crash instead of reading stale values that happen to
-; work.
+; work. Not on Windows, where OCAMLRUNPARAM=c crashes every OCaml program at
+; exit; see ../two-libraries/dune.
 
 (rule
  (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
  (action
   (setenv
    OCAMLRUNPARAM

@@ -3,8 +3,8 @@
    holds a root. A teardown cannot be undone, so this is a program of its own,
    separate from two_libraries.ml, and its tests run in order, each relying on
    the state the previous ones left. ./dune runs it twice, the second time
-   with OCAMLRUNPARAM=c, so that the runtime also shuts down at exit after the
-   teardown. See "Teardown" in c/README.md. *)
+   (except on Windows) with OCAMLRUNPARAM=c, so that the runtime also shuts
+   down at exit after the teardown. See "Teardown" in c/README.md. *)
 
 (** What this program uses of each library's bindings; see
     lib_a/two_libraries_a.ml. *)

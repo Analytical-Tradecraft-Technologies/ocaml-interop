@@ -237,7 +237,10 @@ shuts down at exit with `OCAMLRUNPARAM=c`, and would free the pools again.
 So the teardown installs a hook around Boxroot's that first clears the
 cache of the thread ending the domain. `testing/two-libraries/teardown.ml`
 and the `testing/ocaml-caller` test run with `OCAMLRUNPARAM=c` and freed
-memory scribbled to check this.
+memory scribbled to check this, except on Windows: there OCaml's own
+cleanup at exit crashes every program, with or without ocaml-interop (see
+`testing/two-libraries/dune`), so a leak check with `OCAMLRUNPARAM=c` is not
+possible there anyway.
 
 A program started from Rust does not call it: dropping
 `OCamlRuntimeStartupGuard` shuts the runtime down and then tears Boxroot
