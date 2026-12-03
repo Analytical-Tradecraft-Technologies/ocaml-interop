@@ -87,6 +87,7 @@ dependencies = [
 name = "ocaml-interop"
 version = "0.12.0"
 dependencies = [
+ "cc",
  "ocaml-boxroot-sys",
  "ocaml-interop-derive",
  "ocaml-sys",

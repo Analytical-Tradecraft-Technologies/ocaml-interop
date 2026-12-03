@@ -28,6 +28,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ocaml-interop's Rust code no longer refers to the OCaml runtime internal
+  `caml_num_domains_running`, which `OCamlRuntime::with_domain_lock` reads to
+  tell whether the runtime has started. A Rust archive built once with
+  `without-ocamlopt` would have failed to link, or read the wrong memory,
+  with every OCaml version if a later release renamed or changed it. A C
+  helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
+  OCaml version that links the program: by this crate's build script in a
+  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  dune library (c/lib) with `without-ocamlopt`. A program that links such an
+  archive must use a `c/lib` from this release or later.
+
 - `#[ocaml_interop::export]` accepts arguments declared `mut`, such as
   `mut kept: BoxRoot<T>`, and OCaml arguments that spell out their lifetime,
   such as `OCaml<'_, T>`. The first generated code that did not compile, and
@@ -213,11 +224,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ocaml-interop's Rust code no longer refers to the OCaml runtime internal
+  `caml_num_domains_running`, which `OCamlRuntime::with_domain_lock` reads to
+  tell whether the runtime has started. A Rust archive built once with
+  `without-ocamlopt` would have failed to link, or read the wrong memory,
+  with every OCaml version if a later release renamed or changed it. A C
+  helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
+  OCaml version that links the program: by this crate's build script in a
+  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  dune library (c/lib) with `without-ocamlopt`. A program that links such an
+  archive must use a `c/lib` from this release or later.
+
 - Re-acquire the runtime lock before shutting down the OCaml runtime.
 
 ## [0.11.1] - 2025-05-07
 
 ### Fixed
+
+- ocaml-interop's Rust code no longer refers to the OCaml runtime internal
+  `caml_num_domains_running`, which `OCamlRuntime::with_domain_lock` reads to
+  tell whether the runtime has started. A Rust archive built once with
+  `without-ocamlopt` would have failed to link, or read the wrong memory,
+  with every OCaml version if a later release renamed or changed it. A C
+  helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
+  OCaml version that links the program: by this crate's build script in a
+  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  dune library (c/lib) with `without-ocamlopt`. A program that links such an
+  archive must use a `c/lib` from this release or later.
 
 - docs.rs documentation build.
 
@@ -267,11 +300,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ocaml-interop's Rust code no longer refers to the OCaml runtime internal
+  `caml_num_domains_running`, which `OCamlRuntime::with_domain_lock` reads to
+  tell whether the runtime has started. A Rust archive built once with
+  `without-ocamlopt` would have failed to link, or read the wrong memory,
+  with every OCaml version if a later release renamed or changed it. A C
+  helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
+  OCaml version that links the program: by this crate's build script in a
+  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  dune library (c/lib) with `without-ocamlopt`. A program that links such an
+  archive must use a `c/lib` from this release or later.
+
 - Expansion of bytecode-callable functions (PR #53, reported and debugged by @mt-caret in #52).
 
 ## [0.9.1] - 2023-07-12
 
 ### Fixed
+
+- ocaml-interop's Rust code no longer refers to the OCaml runtime internal
+  `caml_num_domains_running`, which `OCamlRuntime::with_domain_lock` reads to
+  tell whether the runtime has started. A Rust archive built once with
+  `without-ocamlopt` would have failed to link, or read the wrong memory,
+  with every OCaml version if a later release renamed or changed it. A C
+  helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
+  OCaml version that links the program: by this crate's build script in a
+  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  dune library (c/lib) with `without-ocamlopt`. A program that links such an
+  archive must use a `c/lib` from this release or later.
 
 - Expansion of bytecode-callable functions.
 
@@ -288,6 +343,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ocaml-interop's Rust code no longer refers to the OCaml runtime internal
+  `caml_num_domains_running`, which `OCamlRuntime::with_domain_lock` reads to
+  tell whether the runtime has started. A Rust archive built once with
+  `without-ocamlopt` would have failed to link, or read the wrong memory,
+  with every OCaml version if a later release renamed or changed it. A C
+  helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
+  OCaml version that links the program: by this crate's build script in a
+  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  dune library (c/lib) with `without-ocamlopt`. A program that links such an
+  archive must use a `c/lib` from this release or later.
+
 - Fixed compilation issue in some environments (PR #43 by @c-cube)
 
 ## [0.8.7] - 2021-10-12
@@ -303,6 +369,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.8.6] - 2021-10-12
 
 ### Fixed
+
+- ocaml-interop's Rust code no longer refers to the OCaml runtime internal
+  `caml_num_domains_running`, which `OCamlRuntime::with_domain_lock` reads to
+  tell whether the runtime has started. A Rust archive built once with
+  `without-ocamlopt` would have failed to link, or read the wrong memory,
+  with every OCaml version if a later release renamed or changed it. A C
+  helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
+  OCaml version that links the program: by this crate's build script in a
+  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  dune library (c/lib) with `without-ocamlopt`. A program that links such an
+  archive must use a `c/lib` from this release or later.
 
 - Bug in the conversion of `Result<T, E>` (Rust->OCaml) values that could result in memory corruption if the OCaml garbage collector happened to run during the conversion.
 
@@ -331,6 +408,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.8.2] - 2021-04-27
 
 ### Fixed
+
+- ocaml-interop's Rust code no longer refers to the OCaml runtime internal
+  `caml_num_domains_running`, which `OCamlRuntime::with_domain_lock` reads to
+  tell whether the runtime has started. A Rust archive built once with
+  `without-ocamlopt` would have failed to link, or read the wrong memory,
+  with every OCaml version if a later release renamed or changed it. A C
+  helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
+  OCaml version that links the program: by this crate's build script in a
+  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  dune library (c/lib) with `without-ocamlopt`. A program that links such an
+  archive must use a `c/lib` from this release or later.
 
 - Breakage when building 0.8.1 on arm64 (by @zshipko).
 
@@ -460,6 +548,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ocaml-interop's Rust code no longer refers to the OCaml runtime internal
+  `caml_num_domains_running`, which `OCamlRuntime::with_domain_lock` reads to
+  tell whether the runtime has started. A Rust archive built once with
+  `without-ocamlopt` would have failed to link, or read the wrong memory,
+  with every OCaml version if a later release renamed or changed it. A C
+  helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
+  OCaml version that links the program: by this crate's build script in a
+  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  dune library (c/lib) with `without-ocamlopt`. A program that links such an
+  archive must use a `c/lib` from this release or later.
+
 - Bug in macro when expanding root variables
 
 ## [0.4.3] - 2020-11-02
@@ -472,11 +571,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- ocaml-interop's Rust code no longer refers to the OCaml runtime internal
+  `caml_num_domains_running`, which `OCamlRuntime::with_domain_lock` reads to
+  tell whether the runtime has started. A Rust archive built once with
+  `without-ocamlopt` would have failed to link, or read the wrong memory,
+  with every OCaml version if a later release renamed or changed it. A C
+  helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
+  OCaml version that links the program: by this crate's build script in a
+  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  dune library (c/lib) with `without-ocamlopt`. A program that links such an
+  archive must use a `c/lib` from this release or later.
+
 - Bug in `hd` and `tl` functions of `OCaml<OCamlList<A>>`.
 
 ## [0.4.1] - 2020-10-21
 
 ### Fixed
+
+- ocaml-interop's Rust code no longer refers to the OCaml runtime internal
+  `caml_num_domains_running`, which `OCamlRuntime::with_domain_lock` reads to
+  tell whether the runtime has started. A Rust archive built once with
+  `without-ocamlopt` would have failed to link, or read the wrong memory,
+  with every OCaml version if a later release renamed or changed it. A C
+  helper, `ocaml_interop_runtime_started`, now reads it, compiled for the
+  OCaml version that links the program: by this crate's build script in a
+  default build, which now uses the `cc` crate, and by the `ocaml_interop_c`
+  dune library (c/lib) with `without-ocamlopt`. A program that links such an
+  archive must use a `c/lib` from this release or later.
 
 - docs.rs documentation build.
 
