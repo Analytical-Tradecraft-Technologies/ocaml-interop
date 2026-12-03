@@ -110,9 +110,9 @@ order in which the thread first used each value.
 
 1. **Two-way version check.** Each Rust copy registers its ocaml-interop
    version with the core at startup and checks the core's version; the core
-   rejects copies it is incompatible with. The C declarations that the Rust
-   uses are generated with bindgen and checked against the core's headers in
-   CI.
+   rejects copies it is incompatible with. (The C declarations that the Rust
+   uses are already generated with bindgen and checked against the core's
+   headers in CI; see `c/README.md`.)
 2. **One `RustPanic` exception** in the core's OCaml module. Today each
    program registers its own exception as `"rust_panic_exn"`; with several
    libraries, the last registration would win.
