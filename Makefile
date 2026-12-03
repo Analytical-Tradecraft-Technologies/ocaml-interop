@@ -13,6 +13,8 @@ test-examples:
 	cargo test -p rust-caller
 	@echo "Running ocaml-caller tests..."
 	cd testing/ocaml-caller; opam exec -- dune test -f
+	@echo "Running two-libraries tests..."
+	cd testing/two-libraries; opam exec -- dune test -f
 	@echo "--- Running Documentation Examples ---"
 	@echo "Running Tuples example (docs/examples/tuples)..."
 	cd docs/examples/tuples; opam exec -- dune test -f

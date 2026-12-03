@@ -1,0 +1,21 @@
+# Library B's Rust crate, built by the rule in ./dune from inside _build, where
+# the path to ocaml-interop differs from the source tree; so it is copied to
+# Cargo.toml there, and there is no Cargo.toml here. The empty [workspace]
+# keeps it out of the repository's Cargo workspace.
+
+[package]
+name = "two_libraries_b"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+# Built without OCaml, as a library would ship it: the per-version C comes
+# from the ocaml_interop_c dune library (c/lib) at the final link. The OCaml
+# program starts the runtime itself.
+ocaml-interop = { path = "../../../../..", default-features = false, features = ["without-ocamlopt", "no-caml-startup"] }
+
+[workspace]

@@ -62,6 +62,10 @@ C, because only the Rust archive, which comes later on the command line, uses
 it. `-linkall` is recorded in the installed `.cma` and `.cmxa`, so programs
 that use the installed library need no extra flags.
 
+When one program links several libraries that each ship such a Rust archive,
+each archive must first hide its copies of Rust std and ocaml-interop, and
+this library is the C they share. See `docs/multiple-rust-libraries.md`.
+
 ## Rust declarations
 
 ocaml-interop calls this C through `src/c_ffi/generated.rs`, which bindgen

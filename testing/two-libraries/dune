@@ -1,0 +1,21 @@
+; Two OCaml libraries, lib_a and lib_b, each with its own Rust staticlib
+; carrying its own copy of Rust std and ocaml-interop, linked into one
+; executable with the shared ocaml_interop_c. See
+; docs/multiple-rust-libraries.md.
+;
+; Skipped on Windows: scripts/hide-symbols.sh does not handle COFF yet, which
+; a later change adds (see the follow-ups in that document).
+
+(executable
+ (name two_libraries)
+ (modules two_libraries)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (libraries alcotest two_libraries_a two_libraries_b threads.posix))
+
+(rule
+ (alias runtest)
+ (enabled_if
+  (<> %{os_type} Win32))
+ (action
+  (run ./two_libraries.exe)))

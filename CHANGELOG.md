@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   async runtime workers, submit closures that a worker running on an OCaml
   thread executes with the runtime lock held. Each submission returns an
   `OCamlJob`, which can be awaited as a `Future` or waited for with `wait`.
+- `scripts/hide-symbols.sh`, which makes every symbol in a Rust staticlib
+  local except the entry points it is given, on Linux and macOS, so several
+  OCaml libraries can each link their own Rust archive into one program
+  without their copies of Rust std and ocaml-interop being merged. A test in
+  `testing/two-libraries` links two such libraries, and
+  `docs/multiple-rust-libraries.md` describes the design and the changes
+  still planned.
 
 ### Fixed
 
