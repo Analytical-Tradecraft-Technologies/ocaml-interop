@@ -1,18 +1,22 @@
 // Copyright (c) Viable Systems and TezEdge Contributors
 // SPDX-License-Identifier: MIT
 
-use std::{marker::PhantomData, ops::Deref};
+use std::{marker::PhantomData, ops::Deref, ptr::NonNull};
 
-use ocaml_boxroot_sys::{
-    boxroot_create, boxroot_delete, boxroot_error_string, boxroot_get, boxroot_get_ref,
-    boxroot_modify, boxroot_status, BoxRoot as PrimitiveBoxRoot, Status,
+use crate::{
+    c_ffi::{
+        boxroot, boxroot_create, boxroot_delete, boxroot_error_string, boxroot_modify,
+        boxroot_status, boxroot_status_code, bxr_private, value, BOXROOT_RUNNING,
+    },
+    memory::OCamlCell,
+    OCaml, OCamlRef, OCamlRuntime,
 };
-
-use crate::{memory::OCamlCell, OCaml, OCamlRef, OCamlRuntime};
 
 /// `BoxRoot<T>` is a container for a rooted [`OCaml`]`<T>` value.
 pub struct BoxRoot<T: 'static> {
-    boxroot: PrimitiveBoxRoot,
+    /// The root that Boxroot allocated, which this value owns and deletes on
+    /// drop. Never null: a null result from `boxroot_create` panics instead.
+    boxroot: NonNull<bxr_private>,
     _marker: PhantomData<T>,
 }
 
@@ -21,10 +25,23 @@ fn boxroot_fail() -> ! {
     panic!("Failed to allocate boxroot, boxroot_error_string() -> {reason}");
 }
 
+/// Whether Boxroot is set up and not yet torn down.
+///
+/// `boxroot_status` returns one of Boxroot's status codes as an `int`, while
+/// bindgen gives the codes their enum's unsigned type, so the status is
+/// converted before comparing. A negative status is not a code, and so not
+/// `BOXROOT_RUNNING`.
+fn boxroot_running() -> bool {
+    // SAFETY: boxroot_status only loads Boxroot's status atomically, and may
+    // be called at any time, from any thread.
+    let status = unsafe { boxroot_status() };
+    boxroot_status_code::try_from(status) == Ok(BOXROOT_RUNNING)
+}
+
 impl<T> BoxRoot<T> {
     /// Creates a new root from an [`OCaml`]`<T>` value.
     pub fn new(val: OCaml<T>) -> BoxRoot<T> {
-        if let Some(boxroot) = unsafe { boxroot_create(val.raw) } {
+        if let Some(boxroot) = NonNull::new(unsafe { boxroot_create(val.raw) }) {
             BoxRoot {
                 boxroot,
                 _marker: PhantomData,
@@ -34,18 +51,39 @@ impl<T> BoxRoot<T> {
         }
     }
 
+    /// The cell that holds the rooted value, which Boxroot updates when the
+    /// GC moves the value.
+    ///
+    /// This is what boxroot.h's inline `boxroot_get_ref` returns: a root is a
+    /// pointer to its cell (`return (value *)r;`). Reading the cell here
+    /// rather than calling the C, as `ocaml-boxroot-sys` also does, avoids a
+    /// call for every read of a root, which is why `c/generate-bindings.sh`
+    /// does not declare `boxroot_get` or `boxroot_get_ref`.
+    ///
+    /// The pointer is valid until the root is modified or deleted, and the
+    /// cell may only be read while holding the domain lock.
+    fn cell(&self) -> *const value {
+        self.boxroot.as_ptr().cast_const().cast::<value>()
+    }
+
     /// Gets the value stored in this root as an [`OCaml`]`<T>`.
     pub fn get<'a>(&self, cr: &'a OCamlRuntime) -> OCaml<'a, T> {
-        unsafe { OCaml::new(cr, boxroot_get(self.boxroot)) }
+        // SAFETY: `cr` shows that this thread holds the domain lock, and the
+        // root is live, so its cell holds a valid value.
+        unsafe { OCaml::new(cr, *self.cell()) }
     }
 
     /// Roots the OCaml value `val`, returning an [`OCamlRef`]`<T>`.
     pub fn keep<'tmp>(&'tmp mut self, val: OCaml<T>) -> OCamlRef<'tmp, T> {
+        // `boxroot_modify` may move the value to a new root, and updates the
+        // root through this pointer. `NonNull<bxr_private>` has the layout of
+        // the C `boxroot` pointer, and the C never stores null there.
+        let root = std::ptr::from_mut(&mut self.boxroot).cast::<boxroot>();
         unsafe {
-            if !boxroot_modify(&mut self.boxroot, val.raw) {
+            if !boxroot_modify(root, val.raw) {
                 boxroot_fail();
             }
-            &*(boxroot_get_ref(self.boxroot) as *const OCamlCell<T>)
+            &*(self.cell().cast::<OCamlCell<T>>())
         }
     }
 }
@@ -55,8 +93,8 @@ impl<T> Drop for BoxRoot<T> {
         // Tearing Boxroot down frees every pool, including the slot this root
         // occupies, so a root that outlives the teardown has nothing left to
         // release. Deleting it would write into freed memory.
-        if matches!(unsafe { boxroot_status() }, Status::Running) {
-            unsafe { boxroot_delete(self.boxroot) }
+        if boxroot_running() {
+            unsafe { boxroot_delete(self.boxroot.as_ptr()) }
         }
     }
 }
@@ -65,7 +103,7 @@ impl<T> Deref for BoxRoot<T> {
     type Target = OCamlCell<T>;
 
     fn deref(&self) -> OCamlRef<'_, T> {
-        unsafe { &*(boxroot_get_ref(self.boxroot) as *const OCamlCell<T>) }
+        unsafe { &*(self.cell().cast::<OCamlCell<T>>()) }
     }
 }
 

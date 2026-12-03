@@ -7,6 +7,10 @@ const OCAML_INTEROP_NO_CAML_STARTUP: &str = "OCAML_INTEROP_NO_CAML_STARTUP";
 /// that is only reachable through the runtime's internal headers.
 const RUNTIME_HELPERS_C: &str = "c/lib/ocaml_interop_runtime.c";
 
+/// The header that declares [`RUNTIME_HELPERS_C`]'s functions, which that
+/// file includes.
+const RUNTIME_HELPERS_H: &str = "c/lib/ocaml_interop.h";
+
 fn main() {
     println!("cargo:rerun-if-env-changed={OCAML_INTEROP_NO_CAML_STARTUP}",);
     if std::env::var(OCAML_INTEROP_NO_CAML_STARTUP).is_ok() {
@@ -36,6 +40,7 @@ fn main() {
 /// compile, which fails the build: the Rust code needs this C at link time.
 fn compile_runtime_helpers() {
     println!("cargo:rerun-if-changed={RUNTIME_HELPERS_C}");
+    println!("cargo:rerun-if-changed={RUNTIME_HELPERS_H}");
 
     let ocaml_where = ocaml_sys::PATH.trim();
     assert!(

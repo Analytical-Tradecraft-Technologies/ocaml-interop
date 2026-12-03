@@ -29,6 +29,7 @@ doing that link.
 | `platform.c` | The same, plus `../boxroot-windows.patch`: MinGW has no `posix_memalign`, so Windows uses `_aligned_malloc` and `_aligned_free` |
 | `ocaml_sys_helpers.c` | This repository: the `ocaml-sys` helpers, written from their declarations |
 | `ocaml_interop_runtime.c` | This repository: `ocaml_interop_runtime_started`. ocaml-interop's build script compiles the same file in a default build |
+| `ocaml_interop.h` | This repository: declares the functions above that ocaml-interop's Rust code calls |
 | `ocaml_interop_c.ml` | This repository: keeps the C objects in the link (see below) |
 
 ## Using it
@@ -46,10 +47,36 @@ linker that reads static archives once, in order (GNU ld), could leave out the
 C, because only the Rust archive, which comes later on the command line, uses
 it.
 
+## Rust declarations
+
+ocaml-interop calls this C through `src/c_ffi/generated.rs`, which bindgen
+generates from `boxroot.h` and `ocaml_interop.h`. C is linked by symbol name
+only, so a Rust declaration that disagreed with the C, say in a return type,
+would link and then corrupt memory. Generated declarations cannot drift from
+the headers, and the C files include their headers, so the compiler checks
+each definition against its declaration.
+
+After changing a declaration in these headers, or calling another of their
+functions from Rust (add it to the allowlist in `c/generate-bindings.sh`),
+regenerate the file and commit it:
+
+```sh
+cargo install --locked bindgen-cli@0.73.2
+make bindings
+```
+
+bindgen needs libclang; on macOS, set
+`LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"`
+if it does not find Xcode's. The script explains how it keeps the output the
+same on every platform and OCaml version. The `C bindings` workflow
+(`.github/workflows/c-bindings.yml`) reruns it with the pinned bindgen-cli
+and libclang, and fails if the committed file differs.
+
 ## Updating Boxroot
 
-The C must match the `ocaml-boxroot-sys` version in `Cargo.lock`, because the
-Rust declarations come from that crate. `c/check-vendored-boxroot.sh` checks
-this in CI. After the crate is upgraded, copy its `vendor/boxroot` files into
-`c/lib` again, reapply `c/boxroot-windows.patch`, and update the version
-above.
+The C must match the `ocaml-boxroot-sys` version in `Cargo.lock`: a default
+build compiles that crate's copy of it, while the Rust declarations are
+generated from this one. `c/check-vendored-boxroot.sh` checks this in CI.
+After the crate is upgraded, copy its `vendor/boxroot` files into `c/lib`
+again, reapply `c/boxroot-windows.patch`, update the version above, and
+regenerate the Rust declarations.

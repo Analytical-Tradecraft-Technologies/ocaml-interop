@@ -20,6 +20,8 @@
 #include <caml/mlvalues.h>
 #include <caml/domain.h>
 
+#include "ocaml_interop.h"
+
 /* Whether the OCaml runtime has started: nonzero once caml_startup (or the
    start of a program whose main function is OCaml) has started the main
    domain, and zero before. Safe to call from any thread, with or without the

@@ -7,6 +7,7 @@
 #define CAML_NAME_SPACE
 #include <caml/mlvalues.h>
 
+#include "ocaml_interop.h"
 #include "boxroot.h"
 
 void caml_sys_store_double_val(value v, double d) { Store_double_val(v, d); }
@@ -28,10 +29,6 @@ void caml_sys_store_double_field(value v, mlsize_t i, double d)
    expected, and Caml_state asserts that it is non-null in DEBUG builds. The
    two are otherwise identical. */
 caml_domain_state *caml_sys_get_domain_state(void) { return Caml_state_opt; }
-
-/* Defined in ocaml_interop_runtime.c; ocaml-interop declares it on the Rust
-   side. */
-int ocaml_interop_runtime_started(void);
 
 /* Called once by the library's OCaml module when the program starts. Its only
    job is to make the linker keep this object, boxroot.c and
