@@ -2,7 +2,9 @@
 # Usage: scripts/hide-symbols.sh INPUT.a KEEP_LIST OUTPUT.a
 #
 # Turns a Rust static library into a static archive holding one object file in
-# which every defined symbol is local except those named in KEEP_LIST.
+# which every defined symbol is local except those named in KEEP_LIST. On
+# Windows the archive also holds, unchanged, the import-library members that
+# Rust std carries (see below).
 #
 # Every Rust staticlib carries its own copy of Rust std and of ocaml-interop.
 # When one executable links several of them, the linker silently resolves the
@@ -37,9 +39,11 @@
 # - Windows (MinGW, x86_64 COFF): the same with MinGW binutils, which a
 #   MinGW OCaml installs; COFF has no section groups, so objcopy clears the
 #   COMDAT flag of each section left with one instead. GNU ld's relocatable
-#   PE link needs two more steps, explained below: `_tls_used` is renamed
-#   around it, and the sections it no longer marks as left out of programs
-#   are removed.
+#   PE link needs three more steps, explained below: std's import-library
+#   members are kept out of it, `_tls_used` is renamed around it, and the
+#   sections it no longer marks as left out of programs are removed. The
+#   script fails if a kept import member defines anything but import
+#   symbols.
 #
 # The tools can be overridden with CC (macOS), LD, OBJCOPY and READELF
 # (Linux), OBJDUMP (Windows), NM and AR. On macOS, NM must be llvm-nm
@@ -61,6 +65,32 @@ fail() {
   exit 1
 }
 
+# Fails unless every global symbol that the given dlltool-style import
+# members define is an import symbol: `__imp_NAME`, the stub `NAME` beside
+# it, or the `_head_` and `_iname` symbols of an import library's head and
+# tail. Windows only; uses $nm and $work.
+check_import_members() {
+  "$nm" -g --defined-only "$@" > "$work/imports.nm"
+  awk '
+    NF == 1 && /:$/ { member = $1; next }
+    NF >= 3 { defined[member, $3] = 1; names[member, $3] = $3 }
+    END {
+      for (key in names) {
+        split(key, part, SUBSEP)
+        name = names[key]
+        if (name !~ /^__imp_/ && name !~ /^_head_/ && name !~ /_iname$/ \
+            && !((part[1], "__imp_" name) in defined)) {
+          print part[1] ": " name
+        }
+      }
+    }' "$work/imports.nm" > "$work/imports.unexpected"
+  if [ -s "$work/imports.unexpected" ]; then
+    echo "hide-symbols.sh: import members define non-import symbols:" >&2
+    sed 's/^/  /' "$work/imports.unexpected" >&2
+    exit 1
+  fi
+}
+
 [ "$#" -eq 3 ] || usage
 input="$1"
 keep_list="$2"
@@ -74,6 +104,9 @@ trap 'rm -rf "$work"' EXIT
 object="$work/hidden.o"
 # The archiver that writes the output; Windows picks MinGW's below.
 archiver="${AR:-ar}"
+# The positional parameters now list the members that go into the output
+# archive unchanged beside the hidden object; only Windows sets any.
+set --
 
 # The symbols to keep, without comments or blank lines, sorted for `comm`.
 sed -e 's/#.*//' -e 's/[[:space:]]//g' "$keep_list" | grep -v '^$' \
@@ -128,6 +161,34 @@ case "$(uname -s)" in
       "$archiver" d "$archive" $(cat "$work/dwo")
     fi
 
+    # std also carries import libraries for the DLL functions it binds with
+    # raw-dylib (ProcessPrng, WaitOnAddress, ...), as dlltool-style members
+    # holding `.idata$N` sections: a head, a stub per function, and a tail.
+    # The final link puts each DLL's import table together by sorting those
+    # sections by member name, which a relocatable link would lose (the
+    # program then starts with broken imports), so these members stay out of
+    # it and go into the output archive unchanged. They define only import
+    # symbols, which are the same in every library and hold no state, so the
+    # final link takes them from whichever library it reads first.
+    "$objdump" -h -w "$archive" > "$work/input.sections"
+    awk '/file format/ { member = $1; sub(/:$/, "", member) }
+      $2 ~ /^\.idata\$/ { print member }' "$work/input.sections" \
+      | LC_ALL=C sort -u > "$work/imports"
+    mkdir "$work/imports.d"
+    if [ -s "$work/imports" ]; then
+      # Extracting a name twice would keep only one of the members.
+      LC_ALL=C sort "$work/members" | uniq -d > "$work/duplicates"
+      if grep -Fxqf "$work/imports" "$work/duplicates"; then
+        fail "$input has several import members with the same name"
+      fi
+      # shellcheck disable=SC2046 # member names hold no spaces
+      (cd "$work/imports.d" && "$archiver" x "$archive" $(cat "$work/imports"))
+      # shellcheck disable=SC2046
+      "$archiver" d "$archive" $(cat "$work/imports")
+      check_import_members "$work/imports.d"/*
+      set -- "$work/imports.d"/*
+    fi
+
     # std references `_tls_used`, the TLS directory that the MinGW runtime
     # defines, so that the final link gives the program one and runs std's
     # thread-local destructors. GNU ld (2.40 to 2.44 at least) fails a
@@ -145,7 +206,6 @@ case "$(uname -s)" in
     # sections never belong in a program, so they are removed, except
     # `.drectve`: it holds linker directives, and PE links recognise it by
     # name.
-    "$objdump" -h -w "$archive" > "$work/input.sections"
     awk '/EXCLUDE/ && $2 != ".drectve" { print "--remove-section=" $2 }' \
       "$work/input.sections" | LC_ALL=C sort -u > "$work/excluded"
     if [ -s "$work/excluded" ]; then
@@ -214,5 +274,5 @@ fi
 # Written beside the output and renamed, so a failure never leaves a partial
 # archive where a build expects a finished one.
 rm -f "$output.tmp"
-"$archiver" rcs "$output.tmp" "$object"
+"$archiver" rcs "$output.tmp" "$object" "$@"
 mv "$output.tmp" "$output"
