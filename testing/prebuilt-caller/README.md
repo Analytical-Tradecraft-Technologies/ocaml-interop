@@ -1,7 +1,7 @@
 # OCaml-caller tests against a prebuilt Rust archive
 
-A dune project template used by the build-once CI workflow
-(`.github/workflows/build-once-platform.yml`). It links a Rust archive that
+The build-once workflow on Linux and Windows and the main build on macOS
+use this dune project template. It links a Rust archive that
 was built once, without OCaml, into the OCaml-caller test suite, through the
 `ocaml_interop_c` library from `c/lib`, the way an application would.
 
