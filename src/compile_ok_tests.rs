@@ -11,6 +11,7 @@ mod test_immediate_ocamlrefs {
     fn ocaml_fixnum_input(_cr: &mut OCamlRuntime, _: OCamlRef<OCamlInt>) {}
     fn ocaml_bool_input(_cr: &mut OCamlRuntime, _: OCamlRef<bool>) {}
     fn ocaml_option_input(_cr: &mut OCamlRuntime, _: OCamlRef<Option<String>>) {}
+    fn ocaml_list_input(_cr: &mut OCamlRuntime, _: OCamlRef<OCamlList<String>>) {}
     fn ocaml_unit_input(_cr: &mut OCamlRuntime, _: OCamlRef<()>) {}
 
     fn test_immediate_ocamlref(cr: &mut OCamlRuntime) -> bool {
@@ -22,6 +23,9 @@ mod test_immediate_ocamlrefs {
         ocaml_fixnum_input(cr, &i);
         ocaml_bool_input(cr, &b);
         ocaml_option_input(cr, &n);
+        ocaml_list_input(cr, &OCaml::empty_list());
+        let nil = OCaml::nil(cr);
+        ocaml_list_input(cr, &nil);
         ocaml_unit_input(cr, &u);
 
         true
