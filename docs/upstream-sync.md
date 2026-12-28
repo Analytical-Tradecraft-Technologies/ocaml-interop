@@ -63,11 +63,14 @@ update last so a partial stack cannot hide outstanding work on master.
 ```
 
 If the trees differ, stop and account for any additional changes on master.
-Compare the saved base-to-child diff with the updated PR before pushing.
-Push the verified update to the ATT branch and retarget the PR to master
-if necessary. This keeps the original child tip in history, so the next PR
-retains its own diff without a force push. Wait for the full master checks
-before proceeding to the next squash.
+Compare the saved base-to-child diff with the local update. Once it matches,
+retarget the child PR to ATT master **before** pushing the update to its ATT
+branch. Changing the base alone did not start the full workflows on PR 55.
+A push to the branch while the PR targets master starts those checks.
+
+Check the final diff on GitHub and wait for the master checks before the next
+squash. The original child tip remains in history, so later PRs retain their
+individual diffs without a force push.
 
 ## Decisions since the fork
 
