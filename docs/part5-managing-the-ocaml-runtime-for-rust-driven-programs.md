@@ -9,7 +9,8 @@ initialized; [`OCamlRuntime::init()`](OCamlRuntime::init) must not be called in 
 
 -   **[`OCamlRuntime::init`]`() -> Result<`[`OCamlRuntimeStartupGuard`]`, String>`:**
     -   Initializes the OCaml C runtime and the `boxroot` system for GC interoperability.
-    -   This function should be called once at the startup of the Rust program.
+    -   Call it once on the main thread at startup. It returns an error if the host program
+        already started the runtime or a previous call to this function initialized it.
 -   **[`OCamlRuntimeStartupGuard`]:**
     -   An RAII guard instance returned by [`OCamlRuntime::init()`](OCamlRuntime::init).
     -   Upon being dropped, this guard automatically executes
