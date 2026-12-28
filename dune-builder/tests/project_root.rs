@@ -59,3 +59,15 @@ fn workspace_file_takes_precedence_over_outer_project() {
         "inner/_build/default/src/main.exe.o",
     );
 }
+
+/// A Rust crate can build OCaml sources from a sibling directory. Dune sees
+/// the resolved path, so the target under _build must use it too.
+#[test]
+fn path_with_parent_components_resolves_before_building() {
+    assert_object_read_from(
+        "parent-components",
+        &["rust/dune-project"],
+        "rust/../ocaml",
+        "_build/default/ocaml/main.exe.o",
+    );
+}

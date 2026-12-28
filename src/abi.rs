@@ -289,7 +289,7 @@ fn register_with_core(
 ///
 /// The calling thread must hold the OCaml runtime lock.
 unsafe fn check(library: &str, versions: &LibraryVersions) -> Result<(), String> {
-    let cr = crate::runtime::internal::recover_runtime_handle_mut();
+    let cr = &mut crate::runtime::internal::local_runtime_handle();
     let core = read_core(cr)?;
     let core_required = cfg!(feature = "without-ocamlopt");
     match judge_core(library, versions, core.as_ref(), core_required) {

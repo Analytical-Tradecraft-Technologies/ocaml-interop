@@ -21,6 +21,29 @@ type polymorphic_enum = [
   | `Multiple of (int * string)
 ]
 
+(* Records where every field is a [float] are stored as a flat block of
+   unboxed doubles. Everything else boxes its floats, including generic
+   records, constructor arguments and inline records. *)
+type float_record = { x: float; y: float }
+
+type single_float_record = { value: float }
+
+type mixed_record = { weight: float; count: int }
+
+type 'a generic_record = { first: 'a; second: 'a }
+
+type float_variant =
+  | Pair of float * float
+  | Inline of { a: float; b: float }
+
+type polymorphic_payloads = [
+  | `Nothing
+  | `One of float
+  | `Two of int * string
+  | `Three of int * float * string
+  | `Named of string * int
+]
+
 let increment_bytes bytes first_n =
   let limit = (min (Bytes.length bytes) first_n) - 1 in
   for i = 0 to limit do
@@ -64,6 +87,36 @@ let stringify_polymorphic_variant = function
   | `Multiple (n, s) -> Printf.sprintf "Multiple(%d, %s)" n s
   | `Unit -> "Unit"
 
+let make_float_record x y = { x; y }
+let stringify_float_record { x; y } = Printf.sprintf "{ x=%.2f; y=%.2f }" x y
+
+let make_single_float_record value = { value }
+let stringify_single_float_record { value } = Printf.sprintf "{ value=%.2f }" value
+
+let make_mixed_record weight count = { weight; count }
+let stringify_mixed_record { weight; count } =
+  Printf.sprintf "{ weight=%.2f; count=%d }" weight count
+
+let make_generic_float_record first second : float generic_record =
+  { first; second }
+let stringify_generic_float_record ({ first; second } : float generic_record) =
+  Printf.sprintf "{ first=%.2f; second=%.2f }" first second
+
+let make_float_variants () = [ Pair (1.5, 2.5); Inline { a = 3.5; b = 4.5 } ]
+let stringify_float_variant = function
+  | Pair (a, b) -> Printf.sprintf "Pair(%.2f, %.2f)" a b
+  | Inline { a; b } -> Printf.sprintf "Inline{ a=%.2f; b=%.2f }" a b
+
+let polymorphic_payloads : polymorphic_payloads list = [
+  `Nothing;
+  `One 1.5;
+  `Two (7, "seven");
+  `Three (8, 2.5, "eight");
+  `Named ("nine", 9);
+]
+let make_polymorphic_payloads () = polymorphic_payloads
+let is_polymorphic_payloads l = l = polymorphic_payloads
+
 let raises_message_exception msg = failwith msg
 
 let raises_nonblock_exception () = raise Not_found
@@ -85,12 +138,36 @@ let double_u16_array arr =
   done
 
 
+let bigarray_size_in_bytes arr = Bigarray.Array1.size_in_bytes arr
+
+(* Maps [len] floats of the file, starting from the byte [pos] *)
+let map_floats path pos len =
+  let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+  let array =
+    Unix.map_file fd ~pos Bigarray.float64 Bigarray.c_layout false [| len |]
+  in
+  Unix.close fd;
+  Bigarray.array1_of_genarray array
+
+let describe_4 a b c d = Printf.sprintf "%d %s %.1f %b" a b c d
+
+let describe_10 a b c d e f g h i j =
+  Printf.sprintf "%s %d %d %d %d %d %d %d %d %s" a b c d e f g h i j
+
+let register_late_function () =
+  Callback.register "late_function" (fun n -> n + 1)
+
 (* Mutually recursive functions: [is_odd] is an infix pointer into the
    closure block shared with [is_even]. *)
 let rec is_even n = n = 0 || is_odd (n - 1)
 and is_odd n = n <> 0 && is_even (n - 1)
 
 let () =
+  Callback.register "register_late_function" register_late_function;
+  Callback.register "map_floats" map_floats;
+  Callback.register "describe_4" describe_4;
+  Callback.register "describe_10" describe_10;
+  Callback.register "bigarray_size_in_bytes" bigarray_size_in_bytes;
   Callback.register "increment_bytes" increment_bytes;
   Callback.register "decrement_bytes" decrement_bytes;
   Callback.register "increment_ints_list" increment_ints_list;
@@ -102,6 +179,18 @@ let () =
   Callback.register "stringify_record" stringify_record;
   Callback.register "stringify_variant" stringify_variant;
   Callback.register "stringify_polymorphic_variant" stringify_polymorphic_variant;
+  Callback.register "make_float_record" make_float_record;
+  Callback.register "stringify_float_record" stringify_float_record;
+  Callback.register "make_single_float_record" make_single_float_record;
+  Callback.register "stringify_single_float_record" stringify_single_float_record;
+  Callback.register "make_mixed_record" make_mixed_record;
+  Callback.register "stringify_mixed_record" stringify_mixed_record;
+  Callback.register "make_generic_float_record" make_generic_float_record;
+  Callback.register "stringify_generic_float_record" stringify_generic_float_record;
+  Callback.register "make_float_variants" make_float_variants;
+  Callback.register "stringify_float_variant" stringify_float_variant;
+  Callback.register "make_polymorphic_payloads" make_polymorphic_payloads;
+  Callback.register "is_polymorphic_payloads" is_polymorphic_payloads;
   Callback.register "raises_message_exception" raises_message_exception;
   Callback.register "raises_nonmessage_exception" raises_nonmessage_exception;
   Callback.register "raises_nonblock_exception" raises_nonblock_exception;

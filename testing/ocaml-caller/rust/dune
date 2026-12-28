@@ -1,6 +1,14 @@
 (rule
  (targets libcallable_rust.a dllcallable_rust.so)
- (deps (source_tree src) dune-Cargo.toml)
+ (deps
+  (source_tree src)
+  dune-Cargo.toml
+  ; Dune cannot infer the inputs of the Cargo path dependency.
+  (source_tree ../../../src)
+  (source_tree ../../../derive)
+  (source_tree ../../../c/lib)
+  ../../../build.rs
+  ../../../Cargo.toml)
  (action
   (no-infer
    (progn
@@ -20,5 +28,6 @@
 
 (library
  (name callable_rust)
+ (libraries threads.posix)
  (c_library_flags -lc -lm)
  (foreign_archives callable_rust))

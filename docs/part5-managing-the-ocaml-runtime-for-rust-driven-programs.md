@@ -15,7 +15,7 @@ initialized; [`OCamlRuntime::init()`](OCamlRuntime::init) must not be called in 
     -   Upon being dropped, this guard automatically executes
         `caml_shutdown` and then `boxroot_teardown` to ensure proper cleanup of the OCaml
         runtime. Boxroot goes last because shutting the runtime down still runs its hooks.
-    -   It is `!Send` and `!Sync`.
+    -   It is `!Send` and `!Sync`. To access the runtime, acquire the domain lock as described below.
 
 ```rust,no_run
 use ocaml_interop::{OCamlRuntime, OCamlRuntimeStartupGuard};
@@ -38,6 +38,7 @@ Most OCaml operations mandate that the current thread holds the OCaml domain loc
     -   All OCaml interactions should typically be performed within this closure.
     -   It panics if the runtime is not running: before [`OCamlRuntime::init()`](OCamlRuntime::init)
         has returned, or after the [`OCamlRuntimeStartupGuard`] has been dropped.
+    -   It also panics if the thread already holds the lock. Use the existing handle for nested calls.
 
 ```rust,no_run
 # use ocaml_interop::{OCamlRuntime, OCamlRuntimeStartupGuard, ToOCaml, OCaml};

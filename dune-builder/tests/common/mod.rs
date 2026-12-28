@@ -39,6 +39,10 @@ impl TempProject {
             fs::remove_dir_all(&root).expect("failed to remove a stale test project");
         }
         fs::create_dir_all(&root).expect("failed to create the test project directory");
+        // Match DuneBuilder even when the temporary directory is a symlink.
+        let root = root
+            .canonicalize()
+            .expect("failed to resolve the test project");
         let project = Self { root };
         project.write("dune-project", "(lang dune 3.0)\n");
         project

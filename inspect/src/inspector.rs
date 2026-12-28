@@ -6,7 +6,7 @@
 use crate::value_repr::ValueRepr;
 use ocaml_sys::{
     field as field_val, is_block, is_long, string_val, tag_val, wosize_val, Value as RawOCaml,
-    CLOSURE, DOUBLE_ARRAY, NO_SCAN, STRING, TAG_CONS, TAG_SOME,
+    CLOSURE, DOUBLE, DOUBLE_ARRAY, NO_SCAN, STRING,
 };
 use std::collections::HashMap;
 use std::fmt;
@@ -45,7 +45,7 @@ impl ValueInspector {
 
     /// Get a compact single-line representation of the value.
     pub fn compact(&self) -> String {
-        self.compact_repr(&self.repr, 0)
+        Self::compact_repr(&self.repr, 0)
     }
 
     /// Recursively inspect an OCaml value with depth tracking.
@@ -79,7 +79,7 @@ impl ValueInspector {
 
     /// Inspect an immediate (non-block) value.
     unsafe fn inspect_immediate(raw: RawOCaml) -> ValueRepr {
-        let value = raw as isize;
+        let value: isize = raw;
 
         // OCaml integers are represented as (value << 1) | 1
         let interpretation = if value & 1 == 1 {
@@ -142,6 +142,14 @@ impl ValueInspector {
                     "function closure (infix, {} words into its enclosing closure)",
                     size
                 ),
+            },
+
+            // A boxed float holds one unboxed double. Check its size before
+            // reading the payload, which can be word-aligned only.
+            DOUBLE if size == size_of::<f64>() / size_of::<RawOCaml>() => ValueRepr::Custom {
+                tag,
+                size,
+                description: format!("boxed float {:?}", (raw as *const f64).read_unaligned()),
             },
 
             // Custom blocks (for custom C types, bigarrays, etc.)
@@ -262,12 +270,10 @@ impl ValueInspector {
         match tag {
             0 => match size {
                 0 => "variant constructor or unit tuple".to_string(),
-                1 => "single-field record or tuple".to_string(),
-                2 => "pair tuple or record".to_string(),
+                1 => "option Some or single-field record".to_string(),
+                2 => "list cons cell (::), pair tuple or record".to_string(),
                 n => format!("tuple/record with {} fields", n),
             },
-            t if t == TAG_CONS => "list cons cell (::)".to_string(),
-            t if t == TAG_SOME => "option Some".to_string(),
             1..=255 => format!("variant constructor with tag {}", tag),
         }
     }
@@ -276,13 +282,13 @@ impl ValueInspector {
     fn describe_custom_block(tag: u8) -> String {
         match tag {
             t if t == NO_SCAN => "abstract/custom block".to_string(),
-            t if t == 255 => "bigarray or similar".to_string(),
+            255 => "bigarray or similar".to_string(),
             _ => format!("custom block (tag {})", tag),
         }
     }
 
     /// Create a compact representation that fits on one line.
-    fn compact_repr(&self, repr: &ValueRepr, depth: usize) -> String {
+    fn compact_repr(repr: &ValueRepr, depth: usize) -> String {
         const MAX_COMPACT_DEPTH: usize = 3;
 
         if depth > MAX_COMPACT_DEPTH {
@@ -323,13 +329,13 @@ impl ValueInspector {
                     format!(
                         "{} [{}]",
                         interpretation,
-                        self.compact_repr(&fields[0], depth + 1)
+                        Self::compact_repr(&fields[0], depth + 1)
                     )
                 } else {
                     let field_reprs: Vec<String> = fields
                         .iter()
                         .take(3)
-                        .map(|f| self.compact_repr(f, depth + 1))
+                        .map(|f| Self::compact_repr(f, depth + 1))
                         .collect();
                     let fields_str = if fields.len() > 3 {
                         format!("{}, ...", field_reprs.join(", "))

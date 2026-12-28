@@ -61,6 +61,8 @@ jobs:
       - name: Test derive crate
         run: cargo test --locked -p ocaml-interop-derive
       - run: opam install dune alcotest base
+      - name: Test the inspector and Dune builder
+        run: OPAMSWITCH="$(opam switch show)" cargo test --locked -p ocaml-interop-inspect -p ocaml-interop-dune-builder
       - name: Rust caller test
         run: cargo test --locked -p rust-caller
       - name: Build OCaml caller

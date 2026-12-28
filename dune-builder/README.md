@@ -3,7 +3,9 @@
 This crate provides a helper utility, `DuneBuilder`, for Rust build scripts (`build.rs`) that need to compile OCaml code using Dune and link the resulting object files.
 
 It simplifies the process of:
-- Locating the Dune project.
+- Locating the Dune project. Starting from the resolved source directory, the builder
+  looks for the outermost directory containing `dune-workspace`. If it finds none,
+  it uses the outermost directory containing `dune-project`.
 - Determining relative build paths.
 - Invoking Dune to build a specific target.
 - Collecting the generated object (`.o`) files.

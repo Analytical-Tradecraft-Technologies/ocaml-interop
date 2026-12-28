@@ -5,7 +5,10 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned, ToTokens};
 use syn::{spanned::Spanned, Error, Pat};
 
-use crate::export::{core::ExportedFnData, core::InteropTypeDetail};
+use crate::export::{
+    core::{ExportedFnData, InteropTypeDetail, PrimitiveInteropType},
+    returns::body_as_expression,
+};
 
 /// The name an argument pattern binds, such as `x` for `mut x`.
 ///
@@ -27,11 +30,28 @@ fn process_function_arguments(
     let mut extern_c_fn_params_sig_parts = Vec::new();
     let mut initializations = Vec::new();
 
-    for arg in &data.processed_args {
+    for (idx, arg) in data.processed_args.iter().enumerate() {
         let original_pat = &arg.pattern;
         let original_rust_ty = &arg.original_rust_type;
 
         match &arg.type_detail {
+            InteropTypeDetail::Primitive {
+                primitive_type: PrimitiveInteropType::Bool,
+                ..
+            } => {
+                let raw_ident = format_ident!(
+                    "__ocaml_interop_arg_{}",
+                    idx,
+                    span = proc_macro2::Span::mixed_site()
+                );
+                let sig_part = quote_spanned! {original_rust_ty.span()=> #raw_ident: isize };
+                extern_c_fn_params_sig_parts.push(sig_part);
+
+                let init_part = quote_spanned! {original_rust_ty.span()=>
+                    let #original_pat: #original_rust_ty = #raw_ident != 0;
+                };
+                initializations.push(init_part);
+            }
             InteropTypeDetail::Primitive { .. } => {
                 let sig_part =
                     quote_spanned! {original_rust_ty.span()=> #original_pat: #original_rust_ty };
@@ -75,14 +95,28 @@ fn process_function_arguments(
 /// Generate return type signature and expression logic
 fn process_return_type(data: &ExportedFnData) -> Result<(TokenStream, TokenStream), Error> {
     let user_return_type_ast = &data.user_return_type_ast;
-    let fn_body = &data.original_fn_block;
+    let body_span = data.original_fn_block.span();
+    let fn_body = body_as_expression(&data.original_fn_block);
 
     match &data.return_interop_detail {
         InteropTypeDetail::Unit => Ok((
             quote_spanned! {user_return_type_ast.span()=> -> ::ocaml_interop::RawOCaml },
-            quote_spanned! {fn_body.span()=>
+            quote_spanned! {body_span=>
                 #fn_body; // Execute for side effects
                 ::ocaml_interop::internal::UNIT // Return OCaml's unit
+            },
+        )),
+        // An `[@untagged]` value is an `intnat` for OCaml, that uses the whole register. A
+        // Rust `bool` only sets the lowest byte in some architectures (e.g., x86-64), and the
+        // others can have anything.
+        InteropTypeDetail::Primitive {
+            original_rust_type,
+            primitive_type: PrimitiveInteropType::Bool,
+        } => Ok((
+            quote_spanned! {user_return_type_ast.span()=> -> isize },
+            quote_spanned! {body_span=>
+                let result_from_body: #original_rust_type = #fn_body;
+                result_from_body as isize
             },
         )),
         InteropTypeDetail::Primitive {
@@ -91,7 +125,7 @@ fn process_return_type(data: &ExportedFnData) -> Result<(TokenStream, TokenStrea
             let ort_for_sig = original_rust_type.clone();
             Ok((
                 quote_spanned! {user_return_type_ast.span()=> -> #ort_for_sig },
-                quote_spanned! {fn_body.span()=>
+                quote_spanned! {body_span=>
                     let result_from_body: #original_rust_type = #fn_body;
                     result_from_body
                 },
@@ -99,7 +133,7 @@ fn process_return_type(data: &ExportedFnData) -> Result<(TokenStream, TokenStrea
         }
         InteropTypeDetail::OCaml { wrapper_type, .. } => Ok((
             quote_spanned! {user_return_type_ast.span()=> -> ::ocaml_interop::RawOCaml },
-            quote_spanned! {fn_body.span()=>
+            quote_spanned! {body_span=>
                 let result_from_body: #wrapper_type = #fn_body;
                 unsafe { result_from_body.raw() } // OCaml<T>.raw() returns RawOCaml
             },
@@ -119,53 +153,27 @@ fn process_return_type(data: &ExportedFnData) -> Result<(TokenStream, TokenStrea
 /// array and a count `argn` instead.
 const MAX_DIRECT_BYTECODE_ARGS: usize = 5;
 
-/// Process a single argument for bytecode function generation
-///
-/// The raw argument is named `__ocaml_interop_arg_<index>`. When
-/// `from_argv` is set it is read from the `argv` array first; otherwise it is
-/// one of the stub's own parameters.
+/// Generate the expression that converts an argument received by the bytecode function
+/// into what the native function expects
 fn process_bytecode_argument(
     p_arg: &crate::export::core::ProcessedArg,
-    index: usize,
-    from_argv: bool,
-) -> Result<(Vec<TokenStream>, TokenStream), Error> {
-    let mut preparations = Vec::new();
-    let raw_val_ident = format_ident!("__ocaml_interop_arg_{}", index);
-    let target_var_ident = match &*p_arg.pattern {
-        Pat::Ident(pat_ident) => pat_ident.ident.clone(),
-        _ => format_ident!("__ocaml_interop_converted_arg_{}", index),
-    };
-
-    if from_argv {
-        preparations.push(quote! {
-            #[allow(clippy::not_unsafe_ptr_arg_deref)]
-            let #raw_val_ident = unsafe { ::core::ptr::read(argv.add(#index)) };
-        });
-    }
-
+    raw_val_ident: &syn::Ident,
+) -> Result<TokenStream, Error> {
     match &p_arg.type_detail {
         InteropTypeDetail::OCaml { .. } | InteropTypeDetail::BoxRoot { .. } => {
-            preparations.push(quote! {
-                let #target_var_ident = #raw_val_ident;
-            });
+            Ok(quote! { #raw_val_ident })
         }
         InteropTypeDetail::Primitive { .. } => {
             let conversion_fn_name_str = p_arg.type_detail.get_ocaml_to_rust_fn_name()?;
             let conversion_fn_name = format_ident!("{}", conversion_fn_name_str);
             let conversion_path = p_arg.type_detail.get_conversion_module_path_tokens();
-            preparations.push(quote! {
-                let #target_var_ident = #conversion_path #conversion_fn_name(#raw_val_ident);
-            });
+            Ok(quote! { #conversion_path #conversion_fn_name(#raw_val_ident) })
         }
-        InteropTypeDetail::Unit => {
-            return Err(Error::new_spanned(
-                &*p_arg.pattern,
-                "Internal error: Unit type encountered for argument in bytecode generation.",
-            ));
-        }
+        InteropTypeDetail::Unit => Err(Error::new_spanned(
+            &*p_arg.pattern,
+            "Internal error: Unit type encountered for argument in bytecode generation.",
+        )),
     }
-
-    Ok((preparations, quote! { #target_var_ident }))
 }
 
 /// Checks, in debug builds, that the bytecode function `bytecode_fn_name` was
@@ -211,18 +219,15 @@ fn generate_bytecode_function(
     let visibility = &data.visibility;
     let arg_count = data.processed_args.len();
 
-    let mut bytecode_arg_preparations = Vec::new();
-    let mut native_call_args_for_bytecode = Vec::new();
-
-    // The bytecode interpreter passes up to MAX_DIRECT_BYTECODE_ARGS
-    // arguments to a primitive directly, and more as an array with a count.
-    let direct = arg_count <= MAX_DIRECT_BYTECODE_ARGS;
-
-    for (i, p_arg) in data.processed_args.iter().enumerate() {
-        let (mut preps, arg) = process_bytecode_argument(p_arg, i, !direct)?;
-        bytecode_arg_preparations.append(&mut preps);
-        native_call_args_for_bytecode.push(arg);
-    }
+    let raw_arg_idents = (0..arg_count)
+        .map(|index| format_ident!("__ocaml_interop_arg_{}", index))
+        .collect::<Vec<_>>();
+    let native_call_args = data
+        .processed_args
+        .iter()
+        .zip(&raw_arg_idents)
+        .map(|(p_arg, raw_val_ident)| process_bytecode_argument(p_arg, raw_val_ident))
+        .collect::<Result<Vec<_>, _>>()?;
 
     let return_conversion_logic = if data.return_interop_detail.is_primitive() {
         let alloc_fn_name_str = data.return_interop_detail.get_rust_to_ocaml_fn_name()?;
@@ -235,30 +240,33 @@ fn generate_bytecode_function(
         quote! { result }
     };
 
-    let (params, arity_check) = if direct {
-        let params = (0..arg_count).map(|index| {
-            let raw_val_ident = format_ident!("__ocaml_interop_arg_{}", index);
-            quote! { #raw_val_ident: ::ocaml_interop::RawOCaml }
-        });
-        (quote! { #(#params),* }, quote! {})
+    let (attrs, params, raw_args_setup) = if arg_count <= MAX_DIRECT_BYTECODE_ARGS {
+        let params = quote! { #(#raw_arg_idents: ::ocaml_interop::RawOCaml),* };
+        (quote! {}, params, quote! {})
     } else {
-        (
-            quote! {
-                argv: *mut ::ocaml_interop::RawOCaml,
-                argn: ::std::os::raw::c_int
-            },
-            bytecode_arity_check(bytecode_fn_name, arg_count),
-        )
+        let params = quote! {
+            argv: *mut ::ocaml_interop::RawOCaml,
+            argn: ::std::os::raw::c_int
+        };
+        let indices = 0..arg_count;
+        let arity_check = bytecode_arity_check(bytecode_fn_name, arg_count);
+        let setup = quote! {
+            #arity_check
+            #(
+                let #raw_arg_idents = unsafe { ::core::ptr::read(argv.add(#indices)) };
+            )*
+        };
+        // Only the OCaml runtime calls this function
+        let attrs = quote! { #[allow(clippy::not_unsafe_ptr_arg_deref)] };
+        (attrs, params, setup)
     };
 
     Ok(quote! {
         #[no_mangle]
+        #attrs
         #visibility extern "C" fn #bytecode_fn_name(#params) -> ::ocaml_interop::RawOCaml {
-            #(#bytecode_arg_preparations)*
-
-            #arity_check
-
-            let result = #native_fn_name(#(#native_call_args_for_bytecode),*);
+            #raw_args_setup
+            let result = #native_fn_name(#(#native_call_args),*);
             #return_conversion_logic
         }
     })

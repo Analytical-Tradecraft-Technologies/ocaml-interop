@@ -162,9 +162,13 @@ const BOX_OPS_DYN_DROP: custom_operations = custom_operations {
     fixed_length: ptr::null(),
 };
 
+// Allocation, borrowing, and finalization must agree on the type stored in
+// the custom block, including the bounds needed for sharing across domains.
+pub(crate) type PinnedDynBox = Pin<Box<dyn Any + Send + Sync>>;
+
 extern "C" fn drop_box_dyn(oval: RawOCaml) {
     unsafe {
-        let box_ptr = ocaml_sys::field(oval, 1) as *mut Pin<Box<dyn Any>>;
+        let box_ptr = ocaml_sys::field(oval, 1) as *mut PinnedDynBox;
         ptr::drop_in_place(box_ptr);
     }
 }
@@ -197,11 +201,10 @@ extern "C" fn drop_box_dyn(oval: RawOCaml) {
 /// that borrow it at the same time.
 pub fn alloc_box<A: Send + Sync + 'static>(cr: &mut OCamlRuntime, data: A) -> OCaml<'_, DynBox<A>> {
     let oval;
-    // A fatter Box, points to data then to vtable
-    type B = Pin<Box<dyn Any>>;
     unsafe {
-        oval = ocaml_sys::caml_alloc_custom(&BOX_OPS_DYN_DROP, mem::size_of::<B>(), 0, 1);
-        let box_ptr = ocaml_sys::field(oval, 1) as *mut B;
+        oval =
+            ocaml_sys::caml_alloc_custom(&BOX_OPS_DYN_DROP, mem::size_of::<PinnedDynBox>(), 0, 1);
+        let box_ptr = ocaml_sys::field(oval, 1) as *mut PinnedDynBox;
         std::ptr::write(box_ptr, Box::pin(data));
     }
     unsafe { OCaml::new(cr, oval) }

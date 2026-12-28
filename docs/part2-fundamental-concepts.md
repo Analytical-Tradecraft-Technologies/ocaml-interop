@@ -1,6 +1,6 @@
 ## Part 2: Fundamental Concepts
 
-A thorough understanding of these core types is essential for the effective utilization of [`ocaml-interop`].
+A thorough understanding of these core types is essential for the effective utilization of `ocaml-interop`.
 
 ### 2.1 Representing OCaml Values within Rust
 
@@ -53,6 +53,7 @@ The traits [`ToOCaml<T>`](ToOCaml) and [`FromOCaml<T>`](FromOCaml) are provided 
 
 **Common Type Mappings:**
 -   Rust `i64` corresponds to OCaml `int` (represented as [`OCamlInt`]).
+    An OCaml `int` has one fewer bit than a machine word. The conversion panics if the value does not fit.
 -   Rust `f64` corresponds to OCaml `float` (represented as [`OCamlFloat`]).
 -   Rust `String`/`&str` corresponds to OCaml `string`.
 -   Rust `Vec<T>` corresponds to OCaml `list` or `array` (e.g., [`OCamlList<T>`](OCamlList),
