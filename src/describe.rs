@@ -32,7 +32,7 @@
 use std::{any::TypeId, fmt, marker::PhantomData, ops::Deref};
 
 use crate::{
-    mlvalues::bigarray::{Array1, BigarrayElt},
+    mlvalues::bigarray::{self, Array1, BigarrayElt},
     DynBox, FromOCaml, OCaml, OCamlBytes, OCamlException, OCamlFloat, OCamlFloatArray, OCamlInt,
     OCamlInt32, OCamlInt64, OCamlList, OCamlRuntime, OCamlUniformArray, ToOCaml,
 };
@@ -482,35 +482,21 @@ fn opaque_type_name(rust_name: &str) -> String {
 
 impl<T: BigarrayElt> OCamlDescriber for Array1<T> {
     fn describe() -> TypeExpr {
-        use ocaml_sys::bigarray::Kind;
-
         // From the definition of `Bigarray.kind`
         const KINDS: [(i32, &str, &str); 13] = [
-            (Kind::FLOAT32 as i32, "float", "Bigarray.float32_elt"),
-            (Kind::FLOAT64 as i32, "float", "Bigarray.float64_elt"),
-            (Kind::SINT8 as i32, "int", "Bigarray.int8_signed_elt"),
-            (Kind::UINT8 as i32, "int", "Bigarray.int8_unsigned_elt"),
-            (Kind::SINT16 as i32, "int", "Bigarray.int16_signed_elt"),
-            (Kind::UINT16 as i32, "int", "Bigarray.int16_unsigned_elt"),
-            (Kind::INT32 as i32, "int32", "Bigarray.int32_elt"),
-            (Kind::INT64 as i32, "int64", "Bigarray.int64_elt"),
-            (Kind::CAML_INT as i32, "int", "Bigarray.int_elt"),
-            (
-                Kind::NATIVE_INT as i32,
-                "nativeint",
-                "Bigarray.nativeint_elt",
-            ),
-            (
-                Kind::COMPLEX32 as i32,
-                "Complex.t",
-                "Bigarray.complex32_elt",
-            ),
-            (
-                Kind::COMPLEX64 as i32,
-                "Complex.t",
-                "Bigarray.complex64_elt",
-            ),
-            (Kind::CHAR as i32, "char", "Bigarray.int8_unsigned_elt"),
+            (bigarray::FLOAT32, "float", "Bigarray.float32_elt"),
+            (bigarray::FLOAT64, "float", "Bigarray.float64_elt"),
+            (bigarray::SINT8, "int", "Bigarray.int8_signed_elt"),
+            (bigarray::UINT8, "int", "Bigarray.int8_unsigned_elt"),
+            (bigarray::SINT16, "int", "Bigarray.int16_signed_elt"),
+            (bigarray::UINT16, "int", "Bigarray.int16_unsigned_elt"),
+            (bigarray::INT32, "int32", "Bigarray.int32_elt"),
+            (bigarray::INT64, "int64", "Bigarray.int64_elt"),
+            (bigarray::CAML_INT, "int", "Bigarray.int_elt"),
+            (bigarray::NATIVE_INT, "nativeint", "Bigarray.nativeint_elt"),
+            (bigarray::COMPLEX32, "Complex.t", "Bigarray.complex32_elt"),
+            (bigarray::COMPLEX64, "Complex.t", "Bigarray.complex64_elt"),
+            (bigarray::CHAR, "char", "Bigarray.int8_unsigned_elt"),
         ];
         let Some((_, value, elt)) = KINDS.into_iter().find(|(kind, ..)| *kind == T::KIND) else {
             return TypeExpr::Undescribed(std::any::type_name::<Self>());

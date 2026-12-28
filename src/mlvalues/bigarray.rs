@@ -25,17 +25,24 @@ pub unsafe trait BigarrayElt: Copy {
 /// conversions copy and borrow `len * size_of::<$t>()` bytes of a bigarray
 /// that OCaml allocated as `len * $size`.
 macro_rules! make_kind {
+    ($k:ident) => {
+        // ocaml-sys exposes these flags as fieldless enum variants. Share the
+        // integer discriminants between the FFI and the binding generator.
+        pub(crate) const $k: i32 = ocaml_sys::bigarray::Kind::$k as i32;
+    };
     ($t:ty, $k:ident, $size:expr) => {
+        make_kind!($k);
         unsafe impl BigarrayElt for $t {
-            const KIND: i32 = ocaml_sys::bigarray::Kind::$k as i32;
+            const KIND: i32 = $k;
         }
         const _: () = assert!(core::mem::size_of::<$t>() == $size);
     };
 }
 
 // In kind order
-// Skips some kinds OCaml supports: caml_int, complex32, complex64, and char,
-// whose 1-byte elements no Rust `char` (4 bytes) can represent.
+// The single-argument form describes custom BigarrayElt implementations
+// without defining a default Rust element type. In particular, a 4-byte
+// Rust `char` cannot represent OCaml's 1-byte Bigarray.char elements.
 make_kind!(f32, FLOAT32, 4);
 make_kind!(f64, FLOAT64, 8);
 make_kind!(i8, SINT8, 1);
@@ -44,7 +51,11 @@ make_kind!(i16, SINT16, 2);
 make_kind!(u16, UINT16, 2);
 make_kind!(i32, INT32, 4);
 make_kind!(i64, INT64, 8);
+make_kind!(CAML_INT);
 make_kind!(isize, NATIVE_INT, core::mem::size_of::<ocaml_sys::Intnat>());
+make_kind!(COMPLEX32);
+make_kind!(COMPLEX64);
+make_kind!(CHAR);
 
 pub struct Array1<A: BigarrayElt> {
     _marker: PhantomData<A>,
