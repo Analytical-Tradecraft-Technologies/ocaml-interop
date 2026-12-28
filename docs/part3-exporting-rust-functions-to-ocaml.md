@@ -51,8 +51,7 @@ When OCaml invokes an exported Rust function:
         // 'name' is a BoxRoot<String>, automatically rooted by the macro before this function body starts.
         // It remains valid even if we make OCaml calls here.
         // For example, if we called an OCaml logging function (which itself requires &mut OCamlRuntime):
-        // let message_to_log = "About to process string".to_boxroot(cr); // Value must be rooted before the call
-        // ocaml_api::log_something(cr, &message_to_log); // Assuming ocaml_api::log_something exists
+        // ocaml_api::log_something(cr, "About to process string"); // Assuming ocaml_api::log_something exists
         // After the call to ocaml_api::log_something, 'name' (the BoxRoot argument) would still be valid for use.
 
         let len = name.to_rust::<String>(cr).len() as i64;
@@ -96,8 +95,7 @@ When OCaml invokes an exported Rust function:
         ```
     3.  If nothing is registered under that name, the macro raises OCaml's standard `Failure`
         exception with the panic message.
--   This mechanism prevents Rust panics from unwinding across the FFI boundary, which would
-    otherwise lead to undefined behavior.
+-   The OCaml caller can catch the exception and handle the panic.
 -   **`no_panic_catch` Attribute:**
     ```rust
     # use ocaml_interop::*;
@@ -120,15 +118,14 @@ for another function, set the `bytecode` attribute.
     ```rust
     # use ocaml_interop::*;
     #[ocaml_interop::export(bytecode = "rust_twice_bytecode")]
-    pub fn rust_twice(cr: &mut OCamlRuntime, num: OCaml<OCamlInt>) -> OCaml<OCamlInt> {
-        // ...
-        # num
+    pub fn rust_twice(_: &mut OCamlRuntime, num: isize) -> isize {
+        num * 2
     }
     ```
 -   **OCaml Declaration:**
     ```ocaml
-    external rust_twice : int -> int = "rust_twice_bytecode" "rust_twice"
-    (*       ^ OCaml type          ^ bytecode stub name    ^ native C stub name *)
+    external rust_twice : (int [@untagged]) -> (int [@untagged]) = "rust_twice_bytecode" "rust_twice"
+    (*       ^ OCaml type                                          ^ bytecode stub       ^ native stub *)
     ```
     This directs OCaml to use `rust_twice_bytecode` for bytecode execution and `rust_twice`
     (the default native function name) for native execution.
@@ -160,10 +157,10 @@ the `noalloc` attribute can be used. This aligns with OCaml's `[@@noalloc]` attr
     *   **Immutable Runtime:** The Rust function *must* take an immutable reference to the OCaml
         runtime: [`&OCamlRuntime`](OCamlRuntime). The macro will produce a compile-time error if [`&mut OCamlRuntime`](OCamlRuntime)
         is used with `noalloc`, or if [`&OCamlRuntime`](OCamlRuntime) is used without `noalloc`.
-    *   **Implies `no_panic_catch`:** Functions marked with `noalloc` automatically have panic
-        catching disabled, similar to specifying `no_panic_catch`. Any panic in a `noalloc`
-        function will unwind across the FFI boundary, leading to undefined behavior.
-        **This requires extreme care to ensure the function cannot panic.**
+    *   **Implies `no_panic_catch`**. A `noalloc` function must never panic. The macro disables
+        automatic conversion of panics to OCaml exceptions. Since Rust 1.81, an uncaught panic
+        reaching the generated `extern "C"` boundary aborts the process. On earlier Rust versions
+        this could cause undefined behavior.
 
 -   **User Responsibilities:**
     *   **No OCaml Allocations:** The Rust function body must strictly avoid any operations that

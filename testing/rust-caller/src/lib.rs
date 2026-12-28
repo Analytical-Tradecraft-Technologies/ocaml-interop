@@ -77,7 +77,7 @@ pub fn increment_bytes(cr: &mut OCamlRuntime, bytes: &str, first_n: usize) -> St
     result.to_rust(cr)
 }
 
-pub fn increment_ints_list(cr: &mut OCamlRuntime, ints: &Vec<i64>) -> Vec<i64> {
+pub fn increment_ints_list(cr: &mut OCamlRuntime, ints: &[i64]) -> Vec<i64> {
     let result = ocaml::increment_ints_list(cr, ints);
     result.to_rust(cr)
 }
@@ -103,30 +103,23 @@ pub fn make_ok(cr: &mut OCamlRuntime, value: i64) -> Result<i64, String> {
 }
 
 pub fn make_error(cr: &mut OCamlRuntime, value: String) -> Result<i64, String> {
-    let result = value.to_boxroot(cr);
-    let result = ocaml::make_error(cr, &result);
+    let result = ocaml::make_error(cr, &value);
     result.to_rust(cr)
 }
 
 pub fn verify_record_test(cr: &mut OCamlRuntime, record: ocaml::TestRecord) -> String {
-    let ocaml_record = record.to_boxroot(cr);
-    let result = ocaml::stringify_record(cr, &ocaml_record);
-    result.to_rust(cr)
+    ocaml::stringify_record(cr, record).to_rust(cr)
 }
 
 pub fn verify_variant_test(cr: &mut OCamlRuntime, variant: ocaml::Movement) -> String {
-    let ocaml_variant = variant.to_boxroot(cr);
-    let result = ocaml::stringify_variant(cr, &ocaml_variant);
-    result.to_rust(cr)
+    ocaml::stringify_variant(cr, variant).to_rust(cr)
 }
 
 pub fn verify_polymorphic_variant_test(
     cr: &mut OCamlRuntime,
     variant: ocaml::PolymorphicEnum,
 ) -> String {
-    let ocaml_variant = variant.to_boxroot(cr);
-    let result = ocaml::stringify_polymorphic_variant(cr, &ocaml_variant);
-    result.to_rust(cr)
+    ocaml::stringify_polymorphic_variant(cr, variant).to_rust(cr)
 }
 
 pub fn allocate_alot(cr: &mut OCamlRuntime) -> bool {
@@ -281,7 +274,7 @@ fn test_bigarray() {
     with_domain_lock(|cr| {
         let arr: Vec<u16> = (0..16).collect();
 
-        let arr_ocaml: BoxRoot<bigarray::Array1<_>> = arr.as_slice().to_boxroot(cr);
+        let arr_ocaml: BoxRoot<bigarray::Array1<_>> = arr.to_boxroot(cr);
         ocaml::double_u16_array(cr, &arr_ocaml);
         assert_eq!(
             cr.get(&arr_ocaml).as_slice(),
@@ -359,7 +352,7 @@ fn test_dynbox() {
             vec2.push(*hd.borrow());
         }
         // The next call will drop the boxes through the OCaml finalizer
-        ocaml::gc_compact(cr, OCaml::unit().as_ref());
+        ocaml::gc_compact(cr, ());
         assert_eq!(vec2, vec![3, 2, 1, 0]);
     });
 }

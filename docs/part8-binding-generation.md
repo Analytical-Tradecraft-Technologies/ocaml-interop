@@ -14,13 +14,12 @@ the module after a Rust change keeps the signatures, field order and constructor
 ### 8.2 Describe the Types
 
 ```rust
-use ocaml_interop::{OCaml, OCamlInt, OCamlRuntime, OCamlType, ToOCaml};
+use ocaml_interop::{OCaml, OCamlRuntime, OCamlType, ToOCaml};
 
 #[derive(OCamlType)]
 pub struct Person {
     name: String,
-    #[ocaml(as_ = "OCamlInt")]
-    age: i64,
+    age: isize,
 }
 
 #[derive(OCamlType)]
@@ -42,8 +41,8 @@ For one-way conversions, derive the traits you need individually. Include `OCaml
 on types that appear in generated signatures.
 
 The `DefaultOCamlMapping` derive on `Person` lets the macros infer the type of
-`members` without an explicit `#[ocaml(as_ = "OCamlList<Person>")]`. On `age`,
-`#[ocaml(as_ = "OCamlInt")]` changes the default mapping of `i64` from `int64` to `int`.
+`members` without an explicit `#[ocaml(as_ = "OCamlList<Person>")]`. The `isize` field
+`age` maps directly to OCaml `int`.
 
 Exported functions that you bind by hand can continue to use types without descriptions.
 
@@ -126,8 +125,8 @@ with one payload so that compiler settings cannot change their representation.
 Include the bounds required by the conversion traits on generic types.
 
 ```rust
-# use ocaml_interop::{DefaultOCamlMapping, FromOCaml, OCamlDescriber, ToOCaml};
-#[derive(FromOCaml, ToOCaml, DefaultOCamlMapping, OCamlDescriber)]
+# use ocaml_interop::{DefaultOCamlMapping, FromOCaml, OCamlType, ToOCaml};
+#[derive(OCamlType)]
 struct Entry<T>
 where
     T: DefaultOCamlMapping + ToOCaml<T::OCamlType> + FromOCaml<T::OCamlType>,
@@ -148,7 +147,7 @@ would need a separate abstract type. Choose a name for the box with `ty_as`.
 
 ```rust,ignore
 #[ocaml_interop::export]
-pub fn create_counter(cr: &mut OCamlRuntime, _unit: OCaml<()>) -> OCaml<DynBox<Mutex<u64>>> {
+pub fn create_counter(cr: &mut OCamlRuntime, _: OCaml<()>) -> OCaml<DynBox<Mutex<u64>>> {
     OCaml::box_value(cr, Mutex::new(0))
 }
 
@@ -160,8 +159,8 @@ Use `as_` to map a borrowed view to the OCaml type of the owned data.
 Only the owned type needs a description.
 
 ```rust
-# use ocaml_interop::{FromOCaml, OCamlDescriber, ToOCaml};
-#[derive(FromOCaml, ToOCaml, OCamlDescriber)]
+# use ocaml_interop::{OCamlType, ToOCaml};
+#[derive(OCamlType)]
 struct Message {
     text: String,
 }
@@ -169,7 +168,6 @@ struct Message {
 #[derive(ToOCaml)]
 #[ocaml(as_ = "Message")]
 struct MessageRef<'a> {
-    #[ocaml(as_ = "String")]
     text: &'a str,
 }
 ```
