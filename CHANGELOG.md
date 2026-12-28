@@ -15,8 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ten-element tuples in both directions.
 
 - Enhanced validation for functions using `#[ocaml_interop::export]`:
-    * Functions must be public (`pub`).
-    * Functions cannot be `async`.
+    * **Breaking**. Exported functions must be public (`pub`).
+    * **Breaking**. Exported functions cannot be `async`.
     * Functions cannot have generic parameters.
     * Functions cannot be variadic.
 - A version check between each library's copy of ocaml-interop and the shared
@@ -308,7 +308,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- All struct/enum mapping declarative macros. Use the derive macros instead.
+- **Breaking**. The declarative macros for struct and enum conversion have
+  been removed, including `impl_conv_ocaml_record!`, `ocaml_alloc_variant!`
+  and `ocaml_unpack_polymorphic_variant!`. Use the derive macros instead.
 
 ## [0.12.0] - 2025-05-16
 
