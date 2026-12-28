@@ -42,6 +42,7 @@ link = ["ocaml-sys/link", "boxroot"]
 [workspace]
 members = [
     ".",
+    "bindgen",
     "derive",
     "dune-builder",
     "inspect",
@@ -53,5 +54,6 @@ members = [
     "docs/examples/variants/rust",
     "docs/examples/polymorphic_variants/rust",
     "docs/examples/noalloc_primitives/rust",
+    "docs/examples/binding_generation/rust",
     "docs/examples/executor/rust"
 ]

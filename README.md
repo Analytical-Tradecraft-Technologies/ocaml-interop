@@ -113,6 +113,29 @@ let result = rust_twice_boxed_int 123L in
 (* ... *)
 ```
 
+### Generate OCaml declarations from Rust
+
+The `ocaml-interop-bindgen` crate generates the OCaml `external` declaration above
+from the signature of `twice_boxed_int` in your Rust library.
+
+```rust
+use ocaml_interop_bindgen::{signature, Error, Module};
+
+fn main() -> Result<(), Error> {
+    let mut root = Module::new();
+    root.external_as(
+        "rust_twice_boxed_int",
+        signature!(my_rust_lib::twice_boxed_int),
+    );
+    print!("{}", root.render()?);
+    Ok(())
+}
+```
+
+The [binding generation guide](docs/part8-binding-generation.md) and
+[runnable example](docs/examples/binding_generation/) show how to generate the
+OCaml types as well and build the resulting module with Dune.
+
 ## References and links
 
 - OCaml Manual: [Chapter 20  Interfacing C with OCaml](https://caml.inria.fr/pub/docs/manual-ocaml/intfc.html).

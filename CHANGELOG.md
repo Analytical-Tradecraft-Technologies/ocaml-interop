@@ -40,7 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Derive macros for automatic trait implementation**: New derive macros in the `ocaml-interop-derive` crate:
     * `#[derive(ToOCaml)]` - Automatically generates `ToOCaml` trait implementations for structs and enums.
     * `#[derive(FromOCaml)]` - Automatically generates `FromOCaml` trait implementations for structs and enums.
-    * `#[derive(OCamlDescriber)]` - Automatically generates `OCamlDescriber` trait implementations for type name description.
+    * `#[derive(OCamlDescriber)]` describes the OCaml representation of a Rust type.
+    * `#[derive(DefaultOCamlMapping)]` lets other types use it in their fields without an explicit `as_` attribute.
+- `ocaml-interop-bindgen` generates OCaml types and `external` declarations
+  from Rust exports. See Part 8 of the guide for a runnable Dune example.
+- `#[ocaml_interop::export]` generates bytecode stubs automatically when
+  needed. Use `bytecode = "..."` to choose the symbol name.
+- A single-field tuple struct can use `#[ocaml(transparent)]` to take the
+  representation of its field. Borrowed views can use `as_` to share the
+  OCaml type of their owned counterparts.
 - **Default type mappings**: `DefaultOCamlMapping` and `DefaultRustMapping` traits for automatic type inference in derive macros.
 - `scripts/hide-symbols.sh` also supports Windows (MinGW, x86_64 COFF), with
   MinGW binutils, and the two-library test in `testing/two-libraries` runs
@@ -263,6 +271,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a non-default profile made the builder panic or read stale objects.
 
 ### Changed
+
+- `OCamlDescriber::describe() -> TypeExpr` replaces `ocaml_type_name() -> String`.
+  For an existing OCaml type, return `TypeExpr::named("Module.t")`.
+- `DefaultOCamlMapping::OCamlType` now requires `'static`. Map a borrowing
+  Rust type to an owned marker type with `#[ocaml(as_ = "...")]`.
 
 - Converting an out-of-range `i64` to OCaml `int` panics. Use
   `OCaml::of_i64` to handle the error explicitly.

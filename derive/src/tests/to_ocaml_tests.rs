@@ -1,7 +1,9 @@
 // Copyright (c) Viable Systems and TezEdge Contributors
 // SPDX-License-Identifier: MIT
 
-use crate::tests::expected::{are_floats, expected_tag_hash, float_record_flag};
+use crate::tests::expected::{
+    are_floats, expected_tag_hash, float_record_flag, transparent_user_id,
+};
 use crate::to_ocaml::codegen::expand_to_ocaml;
 use pretty_assertions::assert_eq;
 use proc_macro2::TokenStream;
@@ -67,15 +69,20 @@ fn test_to_ocaml_simple_struct_placeholder() {
         quote! { <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
         quote! { <i64 as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
     ];
+    let are_floats = are_floats(&types);
     let body = record_body(&["a", "b", "c"], &types);
     let expected_impl = quote! {
         unsafe impl ::ocaml_interop::ToOCaml<MySimpleStruct> for MySimpleStruct {
-            fn to_ocaml<'a>(
+            fn to_ocaml<'ocaml_interop_gc>(
                 &self,
-                cr: &'a mut ::ocaml_interop::OCamlRuntime
-            ) -> ::ocaml_interop::OCaml<'a, MySimpleStruct> {
+                cr: &'ocaml_interop_gc mut ::ocaml_interop::OCamlRuntime
+            ) -> ::ocaml_interop::OCaml<'ocaml_interop_gc, MySimpleStruct> {
                 #body
             }
+        }
+
+        impl ::ocaml_interop::internal::KnownRecord<::ocaml_interop::internal::direction::ToOCaml> for MySimpleStruct {
+            const IS_FLOAT_RECORD: bool = #are_floats;
         }
     };
 
@@ -110,10 +117,10 @@ fn test_to_ocaml_simple_enum() {
     );
     let expected_impl = quote! {
         unsafe impl ::ocaml_interop::ToOCaml<MySimpleEnum> for MySimpleEnum {
-            fn to_ocaml<'a>(
+            fn to_ocaml<'ocaml_interop_gc>(
                 &self,
-                cr: &'a mut ::ocaml_interop::OCamlRuntime
-            ) -> ::ocaml_interop::OCaml<'a, MySimpleEnum> {
+                cr: &'ocaml_interop_gc mut ::ocaml_interop::OCamlRuntime
+            ) -> ::ocaml_interop::OCaml<'ocaml_interop_gc, MySimpleEnum> {
                 match self {
                     MySimpleEnum::A => {
                         unsafe { ::ocaml_interop::OCaml::new(cr, ::ocaml_interop::internal::make_ocaml_int(0isize)) }
@@ -152,10 +159,10 @@ fn test_to_ocaml_polymorphic_enum_unit_variants() {
     let question_hash = expected_tag_hash("Question");
     let expected_impl = quote! {
         unsafe impl ::ocaml_interop::ToOCaml<MyPolyEnum> for MyPolyEnum {
-            fn to_ocaml<'a>(
+            fn to_ocaml<'ocaml_interop_gc>(
                 &self,
-                cr: &'a mut ::ocaml_interop::OCamlRuntime
-            ) -> ::ocaml_interop::OCaml<'a, MyPolyEnum> {
+                cr: &'ocaml_interop_gc mut ::ocaml_interop::OCamlRuntime
+            ) -> ::ocaml_interop::OCaml<'ocaml_interop_gc, MyPolyEnum> {
                 match self {
                     MyPolyEnum::Answer => {
                         let polytag = #answer_hash;
@@ -192,18 +199,23 @@ fn test_to_ocaml_generic_struct_placeholder() {
         quote! { <T as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
         quote! { <U as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
     ];
+    let are_floats = are_floats(&types);
     let body = record_body(&["data", "info"], &types);
     let expected_impl = quote! {
         unsafe impl<T, U: Clone> ::ocaml_interop::ToOCaml<MyGenericStruct<T, U> > for MyGenericStruct<T, U>
         where
             U: std::fmt::Debug
         {
-            fn to_ocaml<'a>(
+            fn to_ocaml<'ocaml_interop_gc>(
                 &self,
-                cr: &'a mut ::ocaml_interop::OCamlRuntime
-            ) -> ::ocaml_interop::OCaml<'a, MyGenericStruct<T, U> > {
+                cr: &'ocaml_interop_gc mut ::ocaml_interop::OCamlRuntime
+            ) -> ::ocaml_interop::OCaml<'ocaml_interop_gc, MyGenericStruct<T, U> > {
                 #body
             }
+        }
+
+        impl<T, U: Clone> ::ocaml_interop::internal::KnownRecord<::ocaml_interop::internal::direction::ToOCaml> for MyGenericStruct<T, U> where U: std::fmt::Debug {
+            const IS_FLOAT_RECORD: bool = #are_floats;
         }
     };
 
@@ -224,10 +236,10 @@ fn test_to_ocaml_unit_struct() {
     };
     let expected_impl = quote! {
         unsafe impl ::ocaml_interop::ToOCaml<MyUnitStruct> for MyUnitStruct {
-            fn to_ocaml<'a>(
+            fn to_ocaml<'ocaml_interop_gc>(
                 &self,
-                cr: &'a mut ::ocaml_interop::OCamlRuntime
-            ) -> ::ocaml_interop::OCaml<'a, MyUnitStruct> {
+                cr: &'ocaml_interop_gc mut ::ocaml_interop::OCamlRuntime
+            ) -> ::ocaml_interop::OCaml<'ocaml_interop_gc, MyUnitStruct> {
                 let record_root: ::ocaml_interop::BoxRoot<()> = ::ocaml_interop::BoxRoot::new(unsafe {
                     ::ocaml_interop::OCaml::new(cr, ::ocaml_interop::internal::caml_alloc(0usize, 0))
                 });
@@ -253,10 +265,10 @@ fn test_to_ocaml_tuple_struct() {
     };
     let expected_impl = quote! {
         unsafe impl ::ocaml_interop::ToOCaml<MyTupleStruct> for MyTupleStruct {
-            fn to_ocaml<'a>(
+            fn to_ocaml<'ocaml_interop_gc>(
                 &self,
-                cr: &'a mut ::ocaml_interop::OCamlRuntime
-            ) -> ::ocaml_interop::OCaml<'a, MyTupleStruct> {
+                cr: &'ocaml_interop_gc mut ::ocaml_interop::OCamlRuntime
+            ) -> ::ocaml_interop::OCaml<'ocaml_interop_gc, MyTupleStruct> {
                 let record_root: ::ocaml_interop::BoxRoot<()> = ::ocaml_interop::BoxRoot::new(unsafe {
                     ::ocaml_interop::OCaml::new(cr, ::ocaml_interop::internal::caml_alloc(2usize, 0))
                 });
@@ -274,6 +286,10 @@ fn test_to_ocaml_tuple_struct() {
                 unsafe { ::ocaml_interop::OCaml::new(cr, record_root.get_raw()) }
             }
         }
+
+        impl ::ocaml_interop::internal::KnownRecord<::ocaml_interop::internal::direction::ToOCaml> for MyTupleStruct {
+            const IS_FLOAT_RECORD: bool = false;
+        }
     };
 
     let actual_impl_result = expand_to_ocaml(input_struct);
@@ -284,6 +300,53 @@ fn test_to_ocaml_tuple_struct() {
     );
     let actual_impl = actual_impl_result.unwrap();
     assert_eq!(actual_impl.to_string(), expected_impl.to_string());
+}
+
+#[test]
+fn test_to_ocaml_transparent_tuple_struct() {
+    let expected_impl = quote! {
+        unsafe impl ::ocaml_interop::ToOCaml<UserId> for UserId {
+            fn to_ocaml<'ocaml_interop_gc>(
+                &self,
+                cr: &'ocaml_interop_gc mut ::ocaml_interop::OCamlRuntime
+            ) -> ::ocaml_interop::OCaml<'ocaml_interop_gc, UserId> {
+                ::ocaml_interop::internal::check_alias::<Self>();
+                let field: ::ocaml_interop::OCaml<OCamlInt> = self.0.to_ocaml(cr);
+                unsafe { field.cast() }
+            }
+        }
+    };
+
+    let actual_impl =
+        expand_to_ocaml(transparent_user_id()).expect("expand the transparent UserId wrapper");
+    assert_eq!(actual_impl.to_string(), expected_impl.to_string());
+}
+
+#[test]
+fn test_layout_checks_are_constants() {
+    let expand = |input| expand_to_ocaml(input).unwrap().to_string();
+
+    // A concrete layout can be checked by `cargo check`.
+    let code = expand(quote! {
+        #[ocaml(as_ = "Point")]
+        struct PointRef<'a> {
+            x: &'a f64,
+        }
+    });
+    let check = quote! { <PointRef<'static> as __OCamlInteropCheck>::CHECK }.to_string();
+    assert!(code.contains(&check), "{code}");
+
+    // A generic layout needs an inline constant for each concrete type.
+    let code = expand(quote! {
+        #[ocaml(as_ = "Pair")]
+        struct PairRef<'a, T> {
+            #[ocaml(as_ = "T")]
+            first: &'a T,
+        }
+    });
+    assert!(!code.contains("__OCamlInteropCheck"), "{code}");
+    let check = quote! { ::ocaml_interop::internal::check_struct }.to_string();
+    assert!(code.contains(&format!("const {{ {check}")), "{code}");
 }
 
 #[test]
@@ -299,10 +362,10 @@ fn test_to_ocaml_enum_with_field_as_attribute() {
     let step_body = single_block_variant(0, quote! { OCamlInt });
     let expected_impl = quote! {
         unsafe impl ::ocaml_interop::ToOCaml<OCamlMovement> for Movement {
-            fn to_ocaml<'a>(
+            fn to_ocaml<'ocaml_interop_gc>(
                 &self,
-                cr: &'a mut ::ocaml_interop::OCamlRuntime
-            ) -> ::ocaml_interop::OCaml<'a, OCamlMovement> {
+                cr: &'ocaml_interop_gc mut ::ocaml_interop::OCamlRuntime
+            ) -> ::ocaml_interop::OCaml<'ocaml_interop_gc, OCamlMovement> {
                 match self {
                     Movement::Step(ref field0) => { #step_body }
                     Movement::RotateLeft => {
@@ -343,10 +406,10 @@ fn test_to_ocaml_polymorphic_enum_with_payloads() {
     let multiple_hash = expected_tag_hash("Multiple");
     let expected_impl = quote! {
         unsafe impl ::ocaml_interop::ToOCaml<PolymorphicEnum> for PolymorphicEnum {
-            fn to_ocaml<'a>(
+            fn to_ocaml<'ocaml_interop_gc>(
                 &self,
-                cr: &'a mut ::ocaml_interop::OCamlRuntime
-            ) -> ::ocaml_interop::OCaml<'a, PolymorphicEnum> {
+                cr: &'ocaml_interop_gc mut ::ocaml_interop::OCamlRuntime
+            ) -> ::ocaml_interop::OCaml<'ocaml_interop_gc, PolymorphicEnum> {
                 match self {
                     PolymorphicEnum::Unit => {
                         let polytag = #unit_hash;
