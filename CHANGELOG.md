@@ -279,6 +279,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Converting an out-of-range `i64` to OCaml `int` panics. Use
   `OCaml::of_i64` to handle the error explicitly.
+- Converting an OCaml `int` outside the `i32` range now panics. Convert to
+  `i64` to preserve the whole value.
 - `ocaml!` supports up to 32 arguments. The `OCamlParam` trait now borrows
   existing roots and takes storage for converted arguments. This replaces
   `RefOrRooted` and changes the interface for custom implementations.
