@@ -25,16 +25,17 @@ pub fn float_record_flag(are_floats: &TokenStream) -> TokenStream {
 
 /// Check the exact hash expression independently of the production generator.
 pub fn expected_tag_hash(tag: &str) -> TokenStream {
-    let terminated = format!("{tag}\0");
-    let hash = quote! { ::ocaml_interop::internal::caml_hash_variant(#terminated.as_ptr()) };
     quote! {{
-        static mut TAG_HASH: ::ocaml_interop::RawOCaml = 0;
-        static INIT_TAG_HASH: ::std::sync::Once = ::std::sync::Once::new();
-        unsafe {
-            INIT_TAG_HASH.call_once(|| {
-                TAG_HASH = #hash;
-            });
-            TAG_HASH
-        }
+        const TAG_HASH: ::ocaml_interop::RawOCaml = ::ocaml_interop::internal::hash_variant(#tag);
+        TAG_HASH
     }}
+}
+
+pub fn assert_contains_all(expanded: &str, fragments: &[&str]) {
+    for fragment in fragments {
+        assert!(
+            expanded.contains(fragment),
+            "missing {fragment} in {expanded}"
+        );
+    }
 }

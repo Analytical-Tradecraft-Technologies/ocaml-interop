@@ -1028,3 +1028,31 @@ mod recursive_targets {
         });
     }
 }
+
+#[test]
+fn polymorphic_variant_tags_match_ocaml() {
+    let long_name = "Name".repeat(50);
+    let tags = [
+        "",
+        "A",
+        "a",
+        "Ok",
+        "RotateLeft",
+        "Élan",
+        "été",
+        "A\0B",
+        &long_name,
+    ];
+    let numbered = (0..1000).map(|n| format!("Tag_{n}"));
+    let (mut negative, mut positive) = (false, false);
+    for tag in tags.into_iter().map(str::to_owned).chain(numbered) {
+        let value = internal::hash_variant(&tag);
+        let terminated = format!("{tag}\0");
+        // SAFETY: The name is NUL-terminated and the OCaml hash reads only its bytes.
+        let expected = unsafe { internal::caml_hash_variant(terminated.as_ptr()) };
+        assert_eq!(value, expected, "{tag:?}");
+        negative |= value < 0;
+        positive |= value > 0;
+    }
+    assert!(negative && positive);
+}

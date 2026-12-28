@@ -5,19 +5,16 @@
 mod tests {
     use crate::common::parsing::{parse_input, EnumKind, VariantKind};
     use crate::from_ocaml::codegen::expand_from_ocaml;
-    use crate::tests::expected::{
-        are_floats, expected_tag_hash, float_record_flag, transparent_user_id,
-    };
+    use crate::tests::expected::{are_floats, float_record_flag, transparent_user_id};
     use pretty_assertions::assert_eq;
     use proc_macro2::TokenStream;
     use quote::{format_ident, quote};
     use syn::parse_quote;
 
-    /// One case of a polymorphic enum whose cases all carry a payload: its Rust
-    /// name, its OCaml tag, the statement binding its payload, and the
+    /// One case of a polymorphic enum whose cases all carry a payload:
+    /// its OCaml tag, the statement binding its payload, and the
     /// expression building the Rust value from that binding.
     struct PayloadCase {
-        variant: &'static str,
         tag: &'static str,
         binding: TokenStream,
         construction: TokenStream,
@@ -26,7 +23,6 @@ mod tests {
     /// A case whose payload is one value of Rust type `field_type`, read from
     /// the variant's payload field into `binding`.
     fn single_payload_case(
-        variant: &'static str,
         tag: &'static str,
         binding: &str,
         field_type: TokenStream,
@@ -34,7 +30,6 @@ mod tests {
     ) -> PayloadCase {
         let binding = format_ident!("{binding}");
         PayloadCase {
-            variant,
             tag,
             binding: quote! {
                 let #binding = unsafe { v.field::< <#field_type as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(1).to_rust() };
@@ -60,27 +55,21 @@ mod tests {
         let invalid = format!(
             "Invalid OCaml value when converting OCaml<{type_text}> to {type_text}: expected a polymorphic variant"
         );
-        let tag_bindings = cases.iter().map(|case| {
-            let name = format_ident!("__ocaml_interop_tag_{}", case.variant);
-            let hash = expected_tag_hash(case.tag);
+        let tag_bindings = cases.iter().enumerate().map(|(index, case)| {
+            let name = format_ident!("HASH_{index}");
+            let tag = case.tag;
             quote! {
-                #[allow(non_snake_case)]
-                let #name = #hash;
+                const #name: ::ocaml_interop::RawOCaml = ::ocaml_interop::internal::hash_variant(#tag);
             }
         });
-        let checks = cases.iter().enumerate().map(|(index, case)| {
-            let keyword = if index == 0 {
-                quote! { if }
-            } else {
-                quote! { else if }
-            };
-            let name = format_ident!("__ocaml_interop_tag_{}", case.variant);
+        let arms = cases.iter().enumerate().map(|(index, case)| {
+            let name = format_ident!("HASH_{index}");
             let (binding, construction) = (&case.binding, &case.construction);
             quote! {
-                #keyword unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } == #name {
+                #name => {
                     #binding
-                    return #construction;
-                }
+                    #construction
+                },
             }
         });
         quote! {
@@ -91,8 +80,9 @@ mod tests {
                     }
                     else if v.is_block_sized(2) && v.tag_value() == ::ocaml_interop::internal::tag::TAG_POLYMORPHIC_VARIANT {
                         #(#tag_bindings)*
-                        #(#checks)* else {
-                            panic!(#unknown);
+                        match unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } {
+                            #(#arms)*
+                            _ => panic!(#unknown),
                         }
                     }
                     else {
@@ -245,34 +235,17 @@ mod tests {
             _ => panic!("Expected enum type"),
         }
 
-        // Check that it expands correctly
-        let actual_impl_result = expand_from_ocaml(input_enum);
-        assert!(
-            actual_impl_result.is_ok(),
-            "expand_from_ocaml failed for polymorphic enum: {:?}",
-            actual_impl_result.err().map(|e| e.to_string())
-        );
-
-        // Extract the implementation
-        let actual_impl = actual_impl_result.unwrap();
-
-        // Check that it contains the key parts we expect
-        let actual_impl_str = actual_impl.to_string();
-        assert!(
-            actual_impl_str.contains("unsafe impl :: ocaml_interop :: FromOCaml < MyPolyEnum >"),
-            "Should generate FromOCaml impl"
-        );
-        assert!(
-            actual_impl_str.contains("Self :: Unit"),
-            "Should handle Unit variant"
-        );
-        assert!(
-            actual_impl_str.contains("Self :: WithPayload"),
-            "Should handle WithPayload variant"
-        );
-        assert!(
-            actual_impl_str.contains("caml_hash_variant"),
-            "Should use caml_hash_variant for polymorphic variants"
+        let expanded = expand_from_ocaml(input_enum)
+            .expect("polymorphic enum should expand")
+            .to_string();
+        crate::tests::expected::assert_contains_all(
+            &expanded,
+            &[
+                "unsafe impl :: ocaml_interop :: FromOCaml < MyPolyEnum >",
+                "Self :: Unit",
+                "Self :: WithPayload",
+                "internal :: hash_variant",
+            ],
         );
     }
 
@@ -484,51 +457,42 @@ mod tests {
             }
         };
 
-        let tag_rotateleft = expected_tag_hash("RotateLeft");
-        let tag_rotateright = expected_tag_hash("RotateRight");
-        let tag_step = expected_tag_hash("Step");
-        let tag_savelogmessage = expected_tag_hash("SaveLogMessage");
         let expected = quote! {
             unsafe impl :: ocaml_interop :: FromOCaml < Movement > for Movement {
                 fn from_ocaml(v: :: ocaml_interop :: OCaml < Movement >) -> Self {
                     // First check if it's a long value (unit variant)
                     if v.is_long() {
                         // Compute hashes for unit variants
-                        #[allow(non_snake_case)]
-                        let __ocaml_interop_tag_RotateLeft = #tag_rotateleft;
+                        const HASH_0: ::ocaml_interop::RawOCaml = ::ocaml_interop::internal::hash_variant("RotateLeft");
 
-                        #[allow(non_snake_case)]
-                        let __ocaml_interop_tag_RotateRight = #tag_rotateright;
+                        const HASH_1: ::ocaml_interop::RawOCaml = ::ocaml_interop::internal::hash_variant("RotateRight");
 
                         // Compare with raw value
-                        let raw_val = unsafe { v.raw() };
-                        if raw_val == __ocaml_interop_tag_RotateLeft {
-                            return Self::RotateLeft;
-                        } else if raw_val == __ocaml_interop_tag_RotateRight {
-                            return Self::RotateRight;
-                        } else {
-                            panic!("Unknown unit polymorphic variant when converting OCaml<Movement> to Movement");
+                        match unsafe { v.raw() } {
+                            HASH_0 => Self::RotateLeft,
+                            HASH_1 => Self::RotateRight,
+                            _ => panic!("Unknown unit polymorphic variant when converting OCaml<Movement> to Movement"),
                         }
                     }
                     // Then check if it's the right kind of block for variants with payload
                     else if v.is_block_sized(2) && v.tag_value() == ::ocaml_interop::internal::tag::TAG_POLYMORPHIC_VARIANT {
                         // Compute hash for block variant
-                        #[allow(non_snake_case)]
-                        let __ocaml_interop_tag_Step = #tag_step;
-                        #[allow(non_snake_case)]
-                        let __ocaml_interop_tag_SaveLogMessage = #tag_savelogmessage;
+                        const HASH_0: ::ocaml_interop::RawOCaml = ::ocaml_interop::internal::hash_variant("Step");
+                        const HASH_1: ::ocaml_interop::RawOCaml = ::ocaml_interop::internal::hash_variant("SaveLogMessage");
 
                         // Compare tag field with expected hash
-                        if unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } == __ocaml_interop_tag_Step {
-                            let field0 = unsafe { v.field::<OCamlInt>(1).to_rust() };
-                            return Self::Step { count: field0 };
-                        } else if unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } == __ocaml_interop_tag_SaveLogMessage {
-                            let payload = unsafe { v.field::<()>(1) };
-                            let field0 = unsafe { payload.field::< <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(0).to_rust() };
-                            let field1 = unsafe { payload.field::< <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(1).to_rust() };
-                            return Self::SaveLogMessage { filename: field0, message: field1 };
-                        } else {
-                            panic!("Unknown block polymorphic variant tag when converting OCaml<Movement> to Movement");
+                        match unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } {
+                            HASH_0 => {
+                                let field0 = unsafe { v.field::<OCamlInt>(1).to_rust() };
+                                Self::Step { count: field0 }
+                            },
+                            HASH_1 => {
+                                let payload = unsafe { v.field::<()>(1) };
+                                let field0 = unsafe { payload.field::< <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(0).to_rust() };
+                                let field1 = unsafe { payload.field::< <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(1).to_rust() };
+                                Self::SaveLogMessage { filename: field0, message: field1 }
+                            },
+                            _ => panic!("Unknown block polymorphic variant tag when converting OCaml<Movement> to Movement"),
                         }
                     }
                     else {
@@ -669,20 +633,8 @@ mod tests {
             quote! { Result<T, E> },
             "Result<T, E>",
             &[
-                single_payload_case(
-                    "Ok",
-                    "Ok",
-                    "field0",
-                    quote! { T },
-                    quote! { Self::Ok(field0) },
-                ),
-                single_payload_case(
-                    "Err",
-                    "Err",
-                    "field0",
-                    quote! { E },
-                    quote! { Self::Err(field0) },
-                ),
+                single_payload_case("Ok", "field0", quote! { T }, quote! { Self::Ok(field0) }),
+                single_payload_case("Err", "field0", quote! { E }, quote! { Self::Err(field0) }),
             ],
         );
 
@@ -708,14 +660,12 @@ mod tests {
             "CustomTagged",
             &[
                 single_payload_case(
-                    "Success",
                     "success",
                     "field0",
                     quote! { String },
                     quote! { Self::Success(field0) },
                 ),
                 single_payload_case(
-                    "Error",
                     "error",
                     "field0",
                     quote! { String },
