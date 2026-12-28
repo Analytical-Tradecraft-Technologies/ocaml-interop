@@ -114,5 +114,14 @@ fn test_integers_that_do_not_fit() {
             }));
             assert!(result.is_err(), "{n} was converted into {result:?}");
         }
+
+        for n in [i32::MIN, -1, 0, 1, i32::MAX] {
+            assert_eq!(OCaml::of_i32(n).to_rust::<i32>(), n);
+        }
+        for n in [MIN, i64::from(i32::MIN) - 1, i64::from(i32::MAX) + 1, MAX] {
+            let ocaml_n: OCaml<OCamlInt> = n.to_ocaml(cr);
+            let result = catch_unwind(AssertUnwindSafe(|| ocaml_n.to_rust::<i32>()));
+            assert!(result.is_err(), "{n} was converted into {result:?}");
+        }
     });
 }
