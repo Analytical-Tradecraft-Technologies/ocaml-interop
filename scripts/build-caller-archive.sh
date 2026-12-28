@@ -8,15 +8,22 @@ if command -v ocamlopt; then
   exit 1
 fi
 
+set --
+archive_dir=target/release
+if [[ -n "${RUST_TARGET:-}" ]]; then
+  set -- --target "$RUST_TARGET"
+  archive_dir="target/$RUST_TARGET/release"
+fi
+
 # --color never: the setup action turns colour on for every cargo
 # command, and the native-static-libs line read below must be plain.
 cargo rustc --color never --locked --release -p callable_rust --lib --crate-type staticlib \
   --no-default-features --features ocaml-interop/without-ocamlopt \
-  ${RUST_TARGET:+--target "$RUST_TARGET"} \
+  "$@" \
   -- --print native-static-libs 2>&1 | tee "$RUNNER_TEMP/rustc.log"
 
 mkdir dist
-cp "target/${RUST_TARGET:+$RUST_TARGET/}release/libcallable_rust.a" dist/
+cp "$archive_dir/libcallable_rust.a" dist/
 # The system libraries the archive needs at the final link.
 sed -n 's/.*native-static-libs: //p' "$RUNNER_TEMP/rustc.log" | head -n 1 \
   > dist/native-static-libs
