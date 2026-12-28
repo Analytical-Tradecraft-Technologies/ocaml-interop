@@ -138,6 +138,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   It reported the block's size in bytes as the length (8 for `""`) and a
   placeholder as the content. Bytes that are not UTF-8 are replaced in the
   content, and the compact view no longer cuts a character in half.
+  The inspector rejects padding that would extend past the last word.
 
 - `OCamlRuntimeStartupGuard` no longer implements `Deref`/`DerefMut` to
   `OCamlRuntime`. `OCamlRuntime::init` releases the runtime lock before
@@ -271,6 +272,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a non-default profile made the builder panic or read stale objects.
 
 ### Changed
+
+- `ocaml-interop-inspect` reports boxed floats and the elements of float arrays
+  and flat float records as `ValueRepr::Float`. Matches on `ValueRepr` now
+  need a wildcard arm because the enum is non-exhaustive.
 
 - `OCamlDescriber::describe() -> TypeExpr` replaces `ocaml_type_name() -> String`.
   For an existing OCaml type, return `TypeExpr::named("Module.t")`.
