@@ -200,13 +200,9 @@ pub(crate) fn catch_panics(logic: TokenStream) -> TokenStream {
         }));
         match result {
             Ok(value) => value,
-            Err(panic_payload) => {
-                unsafe {
-                    ::ocaml_interop::internal::process_panic_payload_and_raise_ocaml_exception(panic_payload);
-                    // This part should be unreachable as the above function raises an OCaml exception and doesn't return.
-                    ::std::unreachable!("process_panic_payload_and_raise_ocaml_exception should not return");
-                }
-            }
+            Err(panic_payload) => unsafe {
+                ::ocaml_interop::internal::process_panic_payload_and_raise_ocaml_exception(panic_payload)
+            },
         }
     }
 }
