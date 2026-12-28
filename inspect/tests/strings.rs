@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::FakeHeap;
+use common::{header, FakeHeap};
 use ocaml_interop_inspect::{inspect_raw_value, ValueRepr};
 
 /// Inspects an OCaml string holding `bytes` and returns the reported content
@@ -67,4 +67,22 @@ fn compact_view_escapes_content() {
         compact_string("line one\nline two\nline three"),
         r#""line one\nline two\nli..." (28 bytes)"#
     );
+}
+
+/// The final byte counts padding in the last word only. A whole word of
+/// padding would still fit inside a two-word block, but cannot be valid.
+#[test]
+fn invalid_string_padding_is_reported() {
+    const WORD_BYTES: usize = size_of::<ocaml_sys::Value>();
+    let mut last_word = [0; WORD_BYTES];
+    last_word[WORD_BYTES - 1] = u8::try_from(WORD_BYTES).expect("word size fits in a byte");
+    let last_word = ocaml_sys::Value::from_ne_bytes(last_word);
+    for block in [
+        FakeHeap::new(vec![header(0, ocaml_sys::STRING), 0]),
+        FakeHeap::block(ocaml_sys::STRING, &[last_word]),
+        FakeHeap::block(ocaml_sys::STRING, &[0, last_word]),
+    ] {
+        let inspection = unsafe { inspect_raw_value(block.block_value()) };
+        assert!(inspection.repr().is_error(), "{inspection}");
+    }
 }

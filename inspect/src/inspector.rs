@@ -17,6 +17,8 @@ const MAX_DEPTH: usize = 8;
 /// Maximum number of fields to display for blocks to keep output readable
 const MAX_FIELDS_DISPLAY: usize = 10;
 
+const WORDS_PER_FLOAT: usize = size_of::<f64>() / size_of::<RawOCaml>();
+
 /// A value inspector that can analyze and display OCaml runtime values.
 #[derive(Clone)]
 pub struct ValueInspector {
@@ -121,7 +123,7 @@ impl ValueInspector {
             t if t == STRING => Self::inspect_string(raw),
 
             // Double array tag (float array)
-            t if t == DOUBLE_ARRAY => Self::inspect_float_array(raw),
+            DOUBLE_ARRAY => Self::inspect_float_array(raw, size),
 
             // Closure tag
             t if t == CLOSURE => ValueRepr::Custom {
@@ -146,11 +148,7 @@ impl ValueInspector {
 
             // A boxed float holds one unboxed double. Check its size before
             // reading the payload, which can be word-aligned only.
-            DOUBLE if size == size_of::<f64>() / size_of::<RawOCaml>() => ValueRepr::Custom {
-                tag,
-                size,
-                description: format!("boxed float {:?}", (raw as *const f64).read_unaligned()),
-            },
+            DOUBLE if size == WORDS_PER_FLOAT => Self::inspect_float(raw, 0),
 
             // Custom blocks (for custom C types, bigarrays, etc.)
             t if t >= NO_SCAN => ValueRepr::Custom {
@@ -181,11 +179,13 @@ impl ValueInspector {
         // The caller guarantees `raw` is a valid block, so all of its words
         // are readable.
         let bytes = std::slice::from_raw_parts(string_val(raw), block_bytes);
-        let Some(byte_length) = last.checked_sub(usize::from(bytes[last])) else {
+        let padding = usize::from(bytes[last]);
+        if padding >= size_of::<RawOCaml>() {
             return ValueRepr::Error {
-                message: "Invalid OCaml string: padding exceeds block size".to_string(),
+                message: format!("Invalid OCaml string: {padding} padding bytes in the last word"),
             };
-        };
+        }
+        let byte_length = last - padding;
 
         ValueRepr::String {
             content: String::from_utf8_lossy(&bytes[..byte_length]).into_owned(),
@@ -193,19 +193,44 @@ impl ValueInspector {
         }
     }
 
-    /// Inspect a float array (double array).
-    unsafe fn inspect_float_array(raw: RawOCaml) -> ValueRepr {
-        let size = wosize_val(raw);
-        let interpretation = format!("float array of {} elements", size);
+    /// Read a double from a boxed float or a flat block of doubles. The
+    /// caller checks that the entire double fits in the block.
+    unsafe fn inspect_float(raw: RawOCaml, index: usize) -> ValueRepr {
+        ValueRepr::Float {
+            value: field_val(raw, 0).cast::<f64>().add(index).read_unaligned(),
+        }
+    }
 
-        // For float arrays, we could extract the actual values but for now
-        // we'll just show it as a custom block
+    /// Float arrays and records with only float fields share this layout.
+    unsafe fn inspect_float_array(raw: RawOCaml, words: usize) -> ValueRepr {
+        if !words.is_multiple_of(WORDS_PER_FLOAT) {
+            return ValueRepr::Error {
+                message: "Invalid float array: incomplete double".to_string(),
+            };
+        }
+        let size = words / WORDS_PER_FLOAT;
         ValueRepr::Block {
             tag: DOUBLE_ARRAY,
             size,
-            fields: vec![], // We don't recurse into float array elements for now
-            interpretation,
+            fields: Self::inspect_fields(size, |i| Self::inspect_float(raw, i)),
+            interpretation: format!("float array or record of {size} floats"),
         }
+    }
+
+    /// Limit both ordinary fields and flat float fields to the display budget.
+    fn inspect_fields(
+        size: usize,
+        inspect_field: impl FnMut(usize) -> ValueRepr,
+    ) -> Vec<ValueRepr> {
+        let mut fields: Vec<_> = (0..size.min(MAX_FIELDS_DISPLAY))
+            .map(inspect_field)
+            .collect();
+        if size > MAX_FIELDS_DISPLAY {
+            fields.push(ValueRepr::Error {
+                message: format!("... and {} more fields", size - MAX_FIELDS_DISPLAY),
+            });
+        }
+        fields
     }
 
     /// Inspect a regular block (variant, tuple, record, etc.).
@@ -240,22 +265,10 @@ impl ValueInspector {
 
         let interpretation = Self::interpret_block_type(tag, size);
 
-        // Recursively inspect fields, but limit the number to avoid excessive output
-        let fields_to_inspect = std::cmp::min(size, MAX_FIELDS_DISPLAY);
-        let mut fields = Vec::with_capacity(fields_to_inspect);
-
-        for i in 0..fields_to_inspect {
-            let field_raw = unsafe { *(field_val(raw, i) as *const RawOCaml) };
-            let field_repr = Self::inspect_value_recursive(field_raw, depth + 1, expanded);
-            fields.push(field_repr);
-        }
-
-        // If we truncated fields, add a note
-        if size > MAX_FIELDS_DISPLAY {
-            fields.push(ValueRepr::Error {
-                message: format!("... and {} more fields", size - MAX_FIELDS_DISPLAY),
-            });
-        }
+        let fields = Self::inspect_fields(size, |i| {
+            let field_raw = *field_val(raw, i);
+            Self::inspect_value_recursive(field_raw, depth + 1, expanded)
+        });
 
         ValueRepr::Block {
             tag,
@@ -345,6 +358,7 @@ impl ValueInspector {
                     format!("{} [{}]", interpretation, fields_str)
                 }
             }
+            ValueRepr::Float { value } => format!("{value:?}"),
             ValueRepr::Custom {
                 description,
                 tag,

@@ -229,17 +229,49 @@ fn test_string_display_truncates_on_char_boundary() {
     assert!(display_str.contains(&format!("\"{}...\"", "a".repeat(49))));
 }
 
+fn float_block(tag: u8, values: &[f64]) -> FakeHeap {
+    let bytes: Vec<_> = values.iter().flat_map(|f| f.to_ne_bytes()).collect();
+    let words: Vec<_> = bytes
+        .chunks_exact(size_of::<ocaml_sys::Value>())
+        .map(|word| ocaml_sys::Value::from_ne_bytes(word.try_into().expect("chunk is one word")))
+        .collect();
+    FakeHeap::block(tag, &words)
+}
+
 #[test]
 fn boxed_float_reports_its_value() {
-    let block = FakeHeap::block(
-        ocaml_sys::DOUBLE,
-        &[isize::from_ne_bytes(1.5_f64.to_ne_bytes())],
-    );
+    let block = float_block(ocaml_sys::DOUBLE, &[1.5]);
     let inspection = unsafe { inspect_raw_value(block.block_value()) };
-    match inspection.repr() {
-        ValueRepr::Custom { description, .. } => assert_eq!(description, "boxed float 1.5"),
-        other => panic!("expected a boxed float, got {other}"),
+    assert_eq!(inspection.repr(), &ValueRepr::Float { value: 1.5 });
+    assert!(inspection.repr().is_float());
+    assert_eq!(inspection.repr().type_name(), "float");
+    assert_eq!(inspection.to_string(), "Float(1.5)");
+    assert_eq!(inspection.compact(), "1.5");
+}
+
+#[test]
+fn boxed_float_with_the_wrong_size_stays_opaque() {
+    let block = float_block(ocaml_sys::DOUBLE, &[1.5, -2.0]);
+    let inspection = unsafe { inspect_raw_value(block.block_value()) };
+    assert!(inspection.repr().is_custom());
+}
+
+#[test]
+fn float_arrays_show_values_up_to_the_field_limit() {
+    let mut values = [0.0; 12];
+    values[..2].copy_from_slice(&[1.5, -2.0]);
+    let array = float_block(ocaml_sys::DOUBLE_ARRAY, &values);
+    let inspection = unsafe { inspect_raw_value(array.block_value()) };
+    let ValueRepr::Block { size, fields, .. } = inspection.repr() else {
+        panic!("expected a float array, got {inspection}");
+    };
+    assert_eq!(*size, values.len());
+    assert_eq!(fields.len(), 11);
+    for (field, &value) in fields[..10].iter().zip(&values) {
+        assert_eq!(field, &ValueRepr::Float { value });
     }
+    assert!(inspection.compact().contains("[1.5, -2.0, 0.0, ...]"));
+    assert_eq!(fields[10].to_string(), "Error: ... and 2 more fields");
 }
 
 #[test]
