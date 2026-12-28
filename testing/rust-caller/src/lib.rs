@@ -15,6 +15,8 @@ use ocaml_interop::{bigarray, BoxRoot};
 #[cfg(test)]
 mod callback_tests;
 #[cfg(test)]
+mod conversion_tests;
+#[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
 mod runtime_tests;

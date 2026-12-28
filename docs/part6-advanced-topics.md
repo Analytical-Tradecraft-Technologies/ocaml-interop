@@ -258,10 +258,26 @@ for flexible data modeling and interoperability scenarios.
 
 For a complete buildable example demonstrating OCaml-Rust polymorphic variant interoperability, please see the `docs/examples/polymorphic_variants/` directory.
 
-### 6.8 Bigarrays (Placeholder)
+### 6.8 Bigarrays
 
-[Content to be added later. This section will explain how to work with OCaml Bigarrays for
-efficient numerical data exchange.]
+Use `as_slice()` to borrow a one-dimensional bigarray without copying. An empty bigarray
+yields an empty slice. Misaligned data, such as a file mapping at an unaligned offset,
+causes a panic. Converting a Rust slice or vector to a bigarray copies the elements.
+
+```rust,no_run
+use ocaml_interop::{bigarray::Array1, OCaml, OCamlRuntime, ToOCaml};
+
+#[ocaml_interop::export]
+pub fn scale_floats(cr: &mut OCamlRuntime, arr: OCaml<Array1<f64>>, factor: f64) -> OCaml<Array1<f64>> {
+    let scaled: Vec<f64> = arr.as_slice().iter().map(|x| x * factor).collect();
+    scaled.to_ocaml(cr)
+}
+```
+
+While Rust borrows the slice, prevent writes from other domains or native code, including
+through overlapping subarrays or a mapped file. Use the same lock as writers or give
+Rust exclusive access for the duration of the borrow. The same rule applies when borrowing
+an OCaml `bytes` value with `as_bytes()`. Even copying requires stable data during the read.
 
 ### 6.9 Threading Considerations
 

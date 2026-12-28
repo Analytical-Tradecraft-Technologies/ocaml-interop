@@ -45,6 +45,13 @@ unsafe impl FromOCaml<OCamlInt> for i64 {
     }
 }
 
+unsafe impl FromOCaml<OCamlInt> for isize {
+    fn from_ocaml(v: OCaml<OCamlInt>) -> Self {
+        // An OCaml integer always has one bit less than a pointer.
+        isize::try_from(v.to_i64()).expect("OCaml integers fit in isize")
+    }
+}
+
 /// OCaml integers have more bits, so there are values that an `i32` can't represent. Convert
 /// them into an `i64` to handle all of them.
 ///
