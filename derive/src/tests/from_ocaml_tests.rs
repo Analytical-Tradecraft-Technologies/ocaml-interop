@@ -4,8 +4,8 @@
 #[cfg(test)]
 mod tests {
     use crate::common::parsing::{parse_input, EnumKind, VariantKind};
-    use crate::common::polytag_utils::generate_polytag_hash;
     use crate::from_ocaml::codegen::expand_from_ocaml;
+    use crate::tests::expected::{are_floats, expected_tag_hash, float_record_flag};
     use pretty_assertions::assert_eq;
     use proc_macro2::TokenStream;
     use quote::{format_ident, quote};
@@ -60,7 +60,7 @@ mod tests {
         );
         let tag_bindings = cases.iter().map(|case| {
             let name = format_ident!("__ocaml_interop_tag_{}", case.variant);
-            let hash = expected_tag_hash(case.variant, case.tag);
+            let hash = expected_tag_hash(case.tag);
             quote! {
                 #[allow(non_snake_case)]
                 let #name = #hash;
@@ -101,11 +101,39 @@ mod tests {
         }
     }
 
-    /// The expression the derive uses to compute the hash of the variant
-    /// `variant` with OCaml tag `tag`, built by the generator's own helper so
-    /// that these tests check where the hash is bound and compared.
-    fn expected_tag_hash(variant: &str, tag: &str) -> TokenStream {
-        generate_polytag_hash(&format_ident!("{variant}"), Some(&tag.to_string()))
+    /// Expected reads for a pair of fields that each need a boxed value.
+    fn assert_boxed_record(
+        input: TokenStream,
+        generics: TokenStream,
+        ty: TokenStream,
+        bounds: TokenStream,
+        types: &[TokenStream; 2],
+        constructor: TokenStream,
+    ) {
+        let flag = float_record_flag(&are_floats(types));
+        let [first, second] = types;
+        let expected = quote! {
+            unsafe impl #generics ::ocaml_interop::FromOCaml<#ty> for #ty #bounds {
+                fn from_ocaml(v: ::ocaml_interop::OCaml<#ty>) -> Self {
+                    unsafe {
+                        #flag
+                        let rust_field_0 = if is_float_record {
+                            ::ocaml_interop::internal::boxed_float_record_field::<_, #first>(v, 0).to_rust()
+                        } else {
+                            v.field::<#first>(0).to_rust()
+                        };
+                        let rust_field_1 = if is_float_record {
+                            ::ocaml_interop::internal::boxed_float_record_field::<_, #second>(v, 1).to_rust()
+                        } else {
+                            v.field::<#second>(1).to_rust()
+                        };
+                        #constructor
+                    }
+                }
+            }
+        };
+        let actual = expand_from_ocaml(input).unwrap();
+        assert_eq!(actual.to_string(), expected.to_string());
     }
 
     #[test]
@@ -250,17 +278,26 @@ mod tests {
             }
         };
 
+        let types = [
+            quote! { <f64 as :: ocaml_interop :: DefaultOCamlMapping>::OCamlType },
+            quote! { <f64 as :: ocaml_interop :: DefaultOCamlMapping>::OCamlType },
+        ];
+        let flag = float_record_flag(&are_floats(&types));
         let expected = quote! {
             unsafe impl :: ocaml_interop :: FromOCaml < Point > for Point {
                 fn from_ocaml(v: :: ocaml_interop :: OCaml < Point >) -> Self {
                     unsafe {
-                        assert_eq!(
-                            v.tag_value(),
-                            ::ocaml_interop::internal::tag::DOUBLE_ARRAY,
-                            "expected a record whose fields are all floats"
-                        );
-                        let rust_field_0: f64 = ::ocaml_interop::internal::double_field(v.raw(), 0usize);
-                        let rust_field_1: f64 = ::ocaml_interop::internal::double_field(v.raw(), 1usize);
+                        #flag
+                        let rust_field_0 = if is_float_record {
+                            ::ocaml_interop::internal::float_record_field(v, 0)
+                        } else {
+                            v.field::< <f64 as :: ocaml_interop :: DefaultOCamlMapping>::OCamlType >(0).to_rust()
+                        };
+                        let rust_field_1 = if is_float_record {
+                            ::ocaml_interop::internal::float_record_field(v, 1)
+                        } else {
+                            v.field::< <f64 as :: ocaml_interop :: DefaultOCamlMapping>::OCamlType >(1).to_rust()
+                        };
                         Self {
                             x: rust_field_0,
                             y: rust_field_1
@@ -306,23 +343,18 @@ mod tests {
             }
         };
 
-        let expected = quote! {
-            unsafe impl ::ocaml_interop :: FromOCaml<CustomType> for CustomType {
-                fn from_ocaml(v: ::ocaml_interop::OCaml<CustomType>) -> Self {
-                    unsafe {
-                        let rust_field_0 = v.field::<OCamlInt>(0).to_rust();
-                        let rust_field_1 = v.field::< <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(1).to_rust();
-                        Self {
-                            count: rust_field_0,
-                            name: rust_field_1
-                        }
-                    }
-                }
-            }
-        };
-
-        let actual = expand_from_ocaml(input).unwrap();
-        assert_eq!(actual.to_string(), expected.to_string());
+        let types = [
+            quote! { OCamlInt },
+            quote! { <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
+        ];
+        assert_boxed_record(
+            input,
+            quote! {},
+            quote! { CustomType },
+            quote! {},
+            &types,
+            quote! { Self { count: rust_field_0, name: rust_field_1 } },
+        );
     }
 
     #[test]
@@ -420,10 +452,10 @@ mod tests {
             }
         };
 
-        let tag_rotateleft = expected_tag_hash("RotateLeft", "RotateLeft");
-        let tag_rotateright = expected_tag_hash("RotateRight", "RotateRight");
-        let tag_step = expected_tag_hash("Step", "Step");
-        let tag_savelogmessage = expected_tag_hash("SaveLogMessage", "SaveLogMessage");
+        let tag_rotateleft = expected_tag_hash("RotateLeft");
+        let tag_rotateright = expected_tag_hash("RotateRight");
+        let tag_step = expected_tag_hash("Step");
+        let tag_savelogmessage = expected_tag_hash("SaveLogMessage");
         let expected = quote! {
             unsafe impl :: ocaml_interop :: FromOCaml < Movement > for Movement {
                 fn from_ocaml(v: :: ocaml_interop :: OCaml < Movement >) -> Self {
@@ -456,16 +488,13 @@ mod tests {
 
                         // Compare tag field with expected hash
                         if unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } == __ocaml_interop_tag_Step {
-                            let count = unsafe { v.field::<OCamlInt>(1).to_rust() };
-                            return Self::Step { count };
+                            let field0 = unsafe { v.field::<OCamlInt>(1).to_rust() };
+                            return Self::Step { count: field0 };
                         } else if unsafe { v.field::<::ocaml_interop::OCamlInt>(0).raw() } == __ocaml_interop_tag_SaveLogMessage {
-                            let (filename, message) = unsafe {
-                                v.field::<(
-                                    <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType,
-                                    <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType
-                                )>(1).to_rust()
-                            };
-                            return Self::SaveLogMessage { filename, message };
+                            let payload = unsafe { v.field::<()>(1) };
+                            let field0 = unsafe { payload.field::< <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(0).to_rust() };
+                            let field1 = unsafe { payload.field::< <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(1).to_rust() };
+                            return Self::SaveLogMessage { filename: field0, message: field1 };
                         } else {
                             panic!("Unknown block polymorphic variant tag when converting OCaml<Movement> to Movement");
                         }
@@ -529,23 +558,18 @@ mod tests {
             }
         };
 
-        let expected = quote! {
-            unsafe impl<'a> ::ocaml_interop::FromOCaml<Reference<'a> > for Reference<'a> {
-                fn from_ocaml(v: ::ocaml_interop::OCaml<Reference<'a> >) -> Self {
-                    unsafe {
-                        let rust_field_0 = v.field::< <&'a str as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(0).to_rust();
-                        let rust_field_1 = v.field::< <i32 as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(1).to_rust();
-                        Self {
-                            data: rust_field_0,
-                            count: rust_field_1
-                        }
-                    }
-                }
-            }
-        };
-
-        let actual = expand_from_ocaml(input).unwrap();
-        assert_eq!(actual.to_string(), expected.to_string());
+        let types = [
+            quote! { <&'a str as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
+            quote! { <i32 as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
+        ];
+        assert_boxed_record(
+            input,
+            quote! { <'a> },
+            quote! { Reference<'a> },
+            quote! {},
+            &types,
+            quote! { Self { data: rust_field_0, count: rust_field_1 } },
+        );
     }
 
     #[test]
@@ -561,27 +585,18 @@ mod tests {
             }
         };
 
-        let expected = quote! {
-            unsafe impl<T, U> ::ocaml_interop::FromOCaml<GenericData<T, U> > for GenericData<T, U>
-            where
-                T: Clone + Default,
-                U: AsRef<str> + 'static
-            {
-                fn from_ocaml(v: ::ocaml_interop::OCaml<GenericData<T, U> >) -> Self {
-                    unsafe {
-                        let rust_field_0 = v.field::< <T as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(0).to_rust();
-                        let rust_field_1 = v.field::< <U as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(1).to_rust();
-                        Self {
-                            primary: rust_field_0,
-                            secondary: rust_field_1
-                        }
-                    }
-                }
-            }
-        };
-
-        let actual = expand_from_ocaml(input).unwrap();
-        assert_eq!(actual.to_string(), expected.to_string());
+        let types = [
+            quote! { <T as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
+            quote! { <U as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
+        ];
+        assert_boxed_record(
+            input,
+            quote! { <T, U> },
+            quote! { GenericData<T, U> },
+            quote! { where T: Clone + Default, U: AsRef<str> + 'static },
+            &types,
+            quote! { Self { primary: rust_field_0, secondary: rust_field_1 } },
+        );
     }
 
     #[test]
@@ -593,23 +608,18 @@ mod tests {
             }
         };
 
-        let expected = quote! {
-            unsafe impl<T> ::ocaml_interop::FromOCaml<Container<T> > for Container<T> {
-                fn from_ocaml(v: ::ocaml_interop::OCaml<Container<T> >) -> Self {
-                    unsafe {
-                        let rust_field_0 = v.field::< <Vec<Option<T> > as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(0).to_rust();
-                        let rust_field_1 = v.field::< <usize as ::ocaml_interop::DefaultOCamlMapping>::OCamlType >(1).to_rust();
-                        Self {
-                            items: rust_field_0,
-                            count: rust_field_1
-                        }
-                    }
-                }
-            }
-        };
-
-        let actual = expand_from_ocaml(input).unwrap();
-        assert_eq!(actual.to_string(), expected.to_string());
+        let types = [
+            quote! { <Vec<Option<T> > as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
+            quote! { <usize as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
+        ];
+        assert_boxed_record(
+            input,
+            quote! { <T> },
+            quote! { Container<T> },
+            quote! {},
+            &types,
+            quote! { Self { items: rust_field_0, count: rust_field_1 } },
+        );
     }
 
     #[test]
@@ -675,9 +685,9 @@ mod tests {
                 single_payload_case(
                     "Error",
                     "error",
-                    "message",
+                    "field0",
                     quote! { String },
-                    quote! { Self::Error { message } },
+                    quote! { Self::Error { message: field0 } },
                 ),
             ],
         );

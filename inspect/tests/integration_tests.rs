@@ -1,6 +1,9 @@
 // Copyright (c) Viable Systems and TezEdge Contributors
 // SPDX-License-Identifier: MIT
 
+mod common;
+
+use common::FakeHeap;
 use ocaml_interop_inspect::{inspect_raw_value, ValueRepr};
 
 #[test]
@@ -8,7 +11,7 @@ fn test_immediate_values() {
     // Test various immediate values
 
     // Integer values
-    let int_zero = unsafe { inspect_raw_value((0_isize << 1) | 1) };
+    let int_zero = unsafe { inspect_raw_value(1) };
     match int_zero.repr() {
         ValueRepr::Immediate {
             value,
@@ -224,4 +227,33 @@ fn test_string_display_truncates_on_char_boundary() {
     let display_str = format!("{}", repr);
 
     assert!(display_str.contains(&format!("\"{}...\"", "a".repeat(49))));
+}
+
+#[test]
+fn boxed_float_reports_its_value() {
+    let block = FakeHeap::block(
+        ocaml_sys::DOUBLE,
+        &[isize::from_ne_bytes(1.5_f64.to_ne_bytes())],
+    );
+    let inspection = unsafe { inspect_raw_value(block.block_value()) };
+    match inspection.repr() {
+        ValueRepr::Custom { description, .. } => assert_eq!(description, "boxed float 1.5"),
+        other => panic!("expected a boxed float, got {other}"),
+    }
+}
+
+#[test]
+fn tag_zero_descriptions_include_options_and_lists() {
+    let some = FakeHeap::block(ocaml_sys::TAG_SOME, &[ocaml_sys::UNIT]);
+    let cons = FakeHeap::block(
+        ocaml_sys::TAG_CONS,
+        &[ocaml_sys::UNIT, ocaml_sys::EMPTY_LIST],
+    );
+    for (block, expected) in [(some, "option Some"), (cons, "list cons cell")] {
+        let inspection = unsafe { inspect_raw_value(block.block_value()) };
+        match inspection.repr() {
+            ValueRepr::Block { interpretation, .. } => assert!(interpretation.contains(expected)),
+            other => panic!("expected a block, got {other}"),
+        }
+    }
 }

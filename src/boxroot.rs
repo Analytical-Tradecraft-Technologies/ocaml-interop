@@ -13,6 +13,10 @@ use crate::{
 };
 
 /// `BoxRoot<T>` is a container for a rooted [`OCaml`]`<T>` value.
+///
+/// [`BoxRoot::new`] and [`BoxRoot::keep`] panic if the calling thread does
+/// not hold the domain lock, even for immediate values such as [`OCaml::of_i32`].
+/// Dropping a root does not require the lock.
 pub struct BoxRoot<T: 'static> {
     /// The root that Boxroot allocated, which this value owns and deletes on
     /// drop. Never null: a null result from `boxroot_create` panics instead.
@@ -74,6 +78,11 @@ impl<T> BoxRoot<T> {
     }
 
     /// Roots the OCaml value `val`, returning an [`OCamlRef`]`<T>`.
+    ///
+    /// # Panics
+    ///
+    /// As with [`BoxRoot::new`], the calling thread must hold the domain lock
+    /// and allocating a replacement root must succeed.
     pub fn keep<'tmp>(&'tmp mut self, val: OCaml<T>) -> OCamlRef<'tmp, T> {
         // `boxroot_modify` may move the value to a new root, and updates the
         // root through this pointer. `NonNull<bxr_private>` has the layout of

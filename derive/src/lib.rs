@@ -14,6 +14,8 @@ mod to_ocaml;
 #[cfg(test)]
 mod tests {
     mod attr_parsing_tests;
+    mod common_tests;
+    mod expected;
     mod export_tests;
     mod from_ocaml_tests;
     mod ocaml_describer_tests;

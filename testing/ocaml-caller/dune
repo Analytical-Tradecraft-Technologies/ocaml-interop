@@ -3,14 +3,12 @@
  (modules ocaml_rust_caller panic_exception)
  (libraries alcotest base callable_rust threads.posix))
 
-; Bytecode stubs are only called by the bytecode interpreter, so they are
-; tested by a bytecode build. -custom links the Rust archive into the
-; executable's own runtime instead of loading it as a shared library.
+; Test both native and bytecode calling conventions. byte_complete
+; links the Rust archive into the interpreter.
 (executable
  (name bytecode_stubs)
  (modules bytecode_stubs)
- (modes byte)
- (link_flags (-custom))
+ (modes byte_complete exe)
  (libraries callable_rust threads.posix))
 
 (rule
@@ -21,4 +19,6 @@
 (rule
  (alias runtest)
  (action
-  (run ./bytecode_stubs.bc)))
+  (progn
+   (run ./bytecode_stubs.exe)
+   (run ./bytecode_stubs.bc.exe))))

@@ -12,6 +12,13 @@ let () = ocaml_interop_check ()
 external negate : (int64[@unboxed]) -> (int64[@unboxed])
   = "rust_bytecode_negate_byte" "rust_bytecode_negate"
 
+external is_odd : (int64[@unboxed]) -> (bool[@untagged])
+  = "rust_is_odd_byte" "rust_is_odd"
+
+external is_odd_noalloc : (int64[@unboxed]) -> (bool[@untagged])
+  = "rust_is_odd_noalloc_byte" "rust_is_odd_noalloc"
+[@@noalloc]
+
 external add2 : int -> int -> int = "rust_bytecode_add2_byte" "rust_bytecode_add2"
 
 external scale : (float[@unboxed]) -> (int32[@unboxed]) -> (float[@unboxed])
@@ -41,4 +48,10 @@ let () =
   check "scale (2 arguments)" string_of_float 7.5 (scale 2.5 3l);
   check "sum5 (5 arguments)" string_of_int 15 (sum5 1 2 3 4 5);
   check "add_7ints (7 arguments)" string_of_int 28 (add_7ints 1 2 3 4 5 6 7);
-  print_endline "bytecode stubs ok"
+  (* Check all the bits of the returned word, including on the native path. *)
+  for n = 0 to 1000 do
+    let expected = n mod 2 and input = Int64.of_int n in
+    check "is_odd" string_of_int expected (Bool.to_int (is_odd input));
+    check "is_odd_noalloc" string_of_int expected (Bool.to_int (is_odd_noalloc input))
+  done;
+  print_endline "primitive stubs ok"

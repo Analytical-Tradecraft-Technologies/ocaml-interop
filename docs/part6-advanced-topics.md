@@ -36,7 +36,7 @@
 
 OCaml tuples can be seamlessly converted to and from Rust tuples. The `ocaml-interop` crate
 provides implementations of [`ToOCaml<T>`](ToOCaml) and [`FromOCaml<T>`](FromOCaml) for tuples up to a certain arity
-(currently 9 elements), mapping OCaml's `*` types to Rust's `()` tuple types.
+(currently 10 elements), mapping OCaml's `*` types to Rust's `()` tuple types.
 
 **Key Concepts:**
 
@@ -82,6 +82,13 @@ field-by-field mapping.
         from the Rust struct name. For example, if your Rust struct is `MyPersonStruct` and the 
         OCaml record type should be represented as `OCamlPersonRecord`, use
         `#[derive(ToOCaml, FromOCaml)] #[ocaml(as_ = "OCamlPersonRecord")] struct MyPersonStruct { ... }`.
+        If the Rust type is generic, the marker type gets the same parameters, unless they are written
+        (e.g., `#[ocaml(as_ = "OCamlPair<T>")]`).
+*   **Records of Floats:** OCaml stores a record in which *every* field is declared as `float` as a
+    flat block of unboxed doubles. The derive macros use that layout for structs with named fields
+    when the OCaml type of every field is [`OCamlFloat`]. If the OCaml definition uses another type
+    that is represented as a `float` (e.g., `type meters = float`), map the field with
+    `#[ocaml(as_ = "OCamlFloat")]`, otherwise the layouts will not match.
 *   **Conversion Methods:**
     *   **From OCaml to Rust:** Once the [`FromOCaml<T>`](FromOCaml) trait is implemented via the derive macro,
         an `OCaml<YourRecordMarker>` (where `YourRecordMarker` is the Rust marker type for the OCaml

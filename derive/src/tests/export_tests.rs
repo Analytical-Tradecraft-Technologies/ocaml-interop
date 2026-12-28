@@ -124,16 +124,10 @@ fn expected_ocaml_fn(
 
 /// Asserts that `input_function`, exported with `bytecode = "<name>_byte"`,
 /// expands to `native` followed by a bytecode shim that passes its single
-/// OCaml argument `arg` through and returns the result unconverted.
-fn assert_expands_with_bytecode(
-    name: &str,
-    arg: &str,
-    input_function: TokenStream,
-    native: TokenStream,
-) {
+/// OCaml argument through and returns the result unconverted.
+fn assert_expands_with_bytecode(name: &str, input_function: TokenStream, native: TokenStream) {
     let bytecode_name = format!("{name}_byte");
-    let bytecode =
-        expected_bytecode_fn(&bytecode_name, name, &[(arg, quote! {})], quote! { result });
+    let bytecode = expected_bytecode_fn(&bytecode_name, name, &[quote! {}], quote! { result });
     assert_expands_to(
         quote! { bytecode = #bytecode_name },
         input_function,
@@ -151,54 +145,44 @@ fn assert_expands_with_bytecode(
 fn expected_bytecode_fn(
     bytecode_name: &str,
     native_name: &str,
-    conversions: &[(&str, TokenStream)],
+    conversions: &[TokenStream],
     convert_result: TokenStream,
 ) -> TokenStream {
     let bytecode_name = format_ident!("{bytecode_name}");
     let native_name = format_ident!("{native_name}");
-    let direct = conversions.len() <= 5;
-    let arguments = conversions.iter().map(|(name, _)| format_ident!("{name}"));
     let raw_names: Vec<_> = (0..conversions.len())
         .map(|index| format_ident!("__ocaml_interop_arg_{index}"))
         .collect();
-    let conversions =
-        conversions
-            .iter()
-            .zip(&raw_names)
-            .enumerate()
-            .map(|(index, ((name, conversion), raw))| {
-                let name = format_ident!("{name}");
-                let value = if conversion.is_empty() {
-                    quote! { #raw }
-                } else {
-                    quote! { #conversion(#raw) }
-                };
-                let read = if direct {
-                    quote! {}
-                } else {
-                    quote! {
-                        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-                        let #raw = unsafe { ::core::ptr::read(argv.add(#index)) };
-                    }
-                };
-                quote! { #read let #name = #value; }
-            });
-    let (params, arity_check) = if direct {
+    let arguments = conversions.iter().zip(&raw_names).map(|(conversion, raw)| {
+        if conversion.is_empty() {
+            quote! { #raw }
+        } else {
+            quote! { #conversion(#raw) }
+        }
+    });
+    let (attrs, params, setup) = if raw_names.len() <= 5 {
         (
+            quote! {},
             quote! { #(#raw_names: ::ocaml_interop::RawOCaml),* },
             quote! {},
         )
     } else {
+        let arity_check = bytecode_arity_check(&bytecode_name, raw_names.len());
+        let indices = 0..raw_names.len();
         (
+            quote! { #[allow(clippy::not_unsafe_ptr_arg_deref)] },
             quote! { argv: *mut ::ocaml_interop::RawOCaml, argn: ::std::os::raw::c_int },
-            bytecode_arity_check(&bytecode_name, raw_names.len()),
+            quote! {
+                #arity_check
+                #(let #raw_names = unsafe { ::core::ptr::read(argv.add(#indices)) };)*
+            },
         )
     };
     quote! {
         #[no_mangle]
+        #attrs
         pub extern "C" fn #bytecode_name(#params) -> ::ocaml_interop::RawOCaml {
-            #(#conversions)*
-            #arity_check
+            #setup
             let result = #native_name(#(#arguments),*);
             #convert_result
         }
@@ -260,7 +244,7 @@ fn test_simple_function_no_args_no_return() {
     assert_expands_to(quote! {}, input_function, expected);
 }
 
-/// Primitive arguments and results are passed through unconverted.
+/// Numeric primitive arguments and results are passed through unconverted.
 #[test]
 fn test_primitive_arg_and_return() {
     let cases = [
@@ -271,7 +255,6 @@ fn test_primitive_arg_and_return() {
             quote! { num * 2.0 },
         ),
         ("process_i64", "val", quote! { i64 }, quote! { val * 2 }),
-        ("process_bool", "val", quote! { bool }, quote! { !val }),
     ];
     for (name, arg, ty, body) in cases {
         let name = format_ident!("{name}");
@@ -288,6 +271,79 @@ fn test_primitive_arg_and_return() {
         );
         assert_expands_to(quote! {}, input_function, expected);
     }
+}
+
+/// An untagged bool crosses the native ABI as an entire machine word.
+#[test]
+fn test_bool_arg_and_return() {
+    let body = quote! { !val };
+    let input_function = quote! {
+        pub fn process_bool(cr: &mut OCamlRuntime, val: bool) -> bool { #body }
+    };
+    let runtime = expected_runtime(quote! { &mut OCamlRuntime });
+    let native = expected_native_fn(
+        quote! { pub extern "C" fn process_bool(__ocaml_interop_arg_0: isize) -> isize },
+        quote! {
+            #runtime
+            let val: bool = __ocaml_interop_arg_0 != 0;
+            let result_from_body: bool = { #body };
+            result_from_body as isize
+        },
+        true,
+    );
+    let bytecode = expected_bytecode_fn(
+        "process_bool_byte",
+        "process_bool",
+        &[quote! { ::ocaml_interop::internal::int_val }],
+        quote! { ::ocaml_interop::internal::make_ocaml_int(result) },
+    );
+    assert_expands_to(
+        quote! { bytecode = "process_bool_byte" },
+        input_function,
+        quote! { #native #bytecode },
+    );
+}
+
+#[test]
+fn test_error_unwind_abi() {
+    assert_rejected(
+        quote! {},
+        quote! { pub extern "C-unwind" fn unwinding_fn(cr: &mut OCamlRuntime, num: f64) -> f64 { num } },
+        r#"must use the `extern "C"` ABI"#,
+    );
+}
+
+#[test]
+fn test_return_leaves_only_the_exported_body() {
+    let inner = quote! {
+        let closure = |x: i64| { return x; };
+        let future = async { return 1; };
+        fn function(x: i64) -> i64 { return x; }
+    };
+    let input_function = quote! {
+        pub fn early(cr: &mut OCamlRuntime, a: OCaml<String>) -> OCaml<String> {
+            #inner
+            if closure(1) == function(1) { return a; }
+            a
+        }
+    };
+    let runtime = expected_runtime(quote! { &mut OCamlRuntime });
+    let a = expected_ocaml_arg("a", quote! { OCaml<String> }, quote! { String });
+    let expected = expected_native_fn(
+        raw_signature("early", &["a"]),
+        quote! {
+            #runtime
+            #a
+            let result_from_body: OCaml<String> = '__ocaml_interop_body: {
+                #inner
+                if closure(1) == function(1) { break '__ocaml_interop_body a; }
+                a
+            };
+            unsafe { result_from_body.raw() }
+        },
+        true,
+    );
+    assert_expands_to(quote! {}, input_function, expected);
 }
 
 /// An `OCaml<T>` argument is left unrooted; a `BoxRoot<T>` one is rooted.
@@ -339,7 +395,7 @@ fn test_bytecode_attribute_simple() {
         pub fn test_fn(cr: &mut OCamlRuntime, _unused: OCaml<()>) { #body }
     };
     let native = expected_unit_fn("test_fn", &body, true);
-    assert_expands_with_bytecode("test_fn", "_unused", input_function, native);
+    assert_expands_with_bytecode("test_fn", input_function, native);
 }
 
 #[test]
@@ -360,7 +416,7 @@ fn test_bytecode_attribute_with_int_arg_and_return() {
         quote! { OCaml<OCamlInt> },
         &body,
     );
-    assert_expands_with_bytecode("add_one", "num", input_function, native);
+    assert_expands_with_bytecode("add_one", input_function, native);
 }
 
 /// OCaml arguments become raw values in the native signature; primitives keep
@@ -549,25 +605,30 @@ fn test_bytecode_all_primitives_args_and_return() {
             pub extern "C" fn process_all_primitives(
                 arg_i64: i64,
                 arg_f64: f64,
-                arg_bool: bool,
+                __ocaml_interop_arg_2: isize,
                 arg_isize: isize,
                 arg_i32: i32,
                 arg_ocaml_int: ::ocaml_interop::RawOCaml
             ) -> i64
         },
-        quote! { #runtime #ocaml_int #result },
+        quote! {
+            #runtime
+            let arg_bool: bool = __ocaml_interop_arg_2 != 0;
+            #ocaml_int
+            #result
+        },
         true,
     );
     let bytecode = expected_bytecode_fn(
         "process_all_primitives_byte",
         "process_all_primitives",
         &[
-            ("arg_i64", quote! { ::ocaml_interop::internal::int64_val }),
-            ("arg_f64", quote! { ::ocaml_interop::internal::float_val }),
-            ("arg_bool", quote! { ::ocaml_interop::internal::bool_val }),
-            ("arg_isize", quote! { ::ocaml_interop::internal::int_val }),
-            ("arg_i32", quote! { ::ocaml_interop::internal::int32_val }),
-            ("arg_ocaml_int", quote! {}),
+            quote! { ::ocaml_interop::internal::int64_val },
+            quote! { ::ocaml_interop::internal::float_val },
+            quote! { ::ocaml_interop::internal::int_val },
+            quote! { ::ocaml_interop::internal::int_val },
+            quote! { ::ocaml_interop::internal::int32_val },
+            quote! {},
         ],
         quote! { ::ocaml_interop::internal::alloc_int64(result) },
     );

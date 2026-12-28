@@ -24,33 +24,20 @@ pub enum DuneInvocation {
 /// outermost directory holding a `dune-project` file. The builder runs dune
 /// from that root and reads the objects back from its `_build`, so it must
 /// make the same choice.
-fn find_dune_project_location<P: AsRef<Path>>(base_dir: P) -> Option<String> {
-    let outermost_holding = |file_name: &str| {
+fn find_dune_root(base_dir: &Path) -> Option<PathBuf> {
+    let outermost_with = |file_name: &str| {
         base_dir
-            .as_ref()
             .ancestors()
             .filter(|dir| dir.join(file_name).exists())
             .last()
+            .map(Path::to_path_buf)
     };
-    outermost_holding("dune-workspace")
-        .or_else(|| outermost_holding("dune-project"))
-        .map(|dir| dir.to_string_lossy().into_owned())
-}
-
-fn dir_relative_to_dune_project<P: AsRef<Path>, Q: AsRef<Path>>(
-    base_dir: P,
-    dune_project_dir: Q,
-) -> Option<String> {
-    let path = base_dir.as_ref();
-    if let Ok(relative_path) = path.strip_prefix(dune_project_dir.as_ref()) {
-        return Some(relative_path.to_string_lossy().into_owned());
-    }
-    None
+    outermost_with("dune-workspace").or_else(|| outermost_with("dune-project"))
 }
 
 /// Helper for building OCaml code with dune and collecting object files for linking with Rust.
 pub struct DuneBuilder {
-    /// Absolute path to the directory containing the dune-project file.
+    /// Absolute path to the root directory of the dune project or workspace.
     dune_project_dir: PathBuf,
     /// Absolute path to dune's output for its default build context,
     /// `<dune_project_dir>/_build/default`. The build profile does not change it.
@@ -71,19 +58,24 @@ impl DuneBuilder {
     /// `ocaml_dir` is the path to the OCaml source directory relative to the crate's manifest directory.
     /// By default, `dune` is invoked via `opam exec -- dune`.
     pub fn new<P: AsRef<Path>>(ocaml_dir: P) -> Self {
-        let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| {
+        let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| {
             panic!("CARGO_MANIFEST_DIR not set. This crate is intended for use in build scripts.");
         });
         let callable_ocaml_dir = Path::new(&manifest_dir).join(ocaml_dir.as_ref());
+        // Without symbolic links and `..`, like the current directory that dune sees
+        let callable_ocaml_dir = callable_ocaml_dir.canonicalize().unwrap_or_else(|e| {
+            panic!(
+                "Failed to find the OCaml source directory '{}': {e}",
+                callable_ocaml_dir.display()
+            )
+        });
 
-        let dune_project_dir_str = find_dune_project_location(&callable_ocaml_dir)
-            .expect("Failed to find dune project location");
-        let dune_project_dir = PathBuf::from(dune_project_dir_str);
-
-        let ocaml_build_dir_str =
-            dir_relative_to_dune_project(&callable_ocaml_dir, &dune_project_dir)
-                .expect("Failed to determine OCaml build directory relative to dune project");
-        let ocaml_build_dir = PathBuf::from(ocaml_build_dir_str);
+        let dune_project_dir =
+            find_dune_root(&callable_ocaml_dir).expect("Failed to find dune project location");
+        let ocaml_build_dir = callable_ocaml_dir
+            .strip_prefix(&dune_project_dir)
+            .expect("Failed to determine OCaml build directory relative to dune project")
+            .to_path_buf();
 
         let profile = "default".to_string();
         // `default` names dune's build context, not the profile: `--profile`
@@ -167,7 +159,7 @@ impl DuneBuilder {
             command.arg("--profile").arg(&self.profile);
         }
 
-        command.arg(target_path_str.to_string());
+        command.arg(target_path_str);
         command.args(&self.dune_args);
 
         let status = command

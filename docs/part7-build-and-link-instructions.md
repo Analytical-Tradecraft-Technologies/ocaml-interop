@@ -167,7 +167,7 @@ This file defines how to build the OCaml object files.
 ; ocaml_math_lib/dune
 
 (executables
- (names math_ops_lib) ; Base name for the target
+ (names math_ops) ; Base name for the target
  (modules math_ops)   ; OCaml modules to compile (math_ops.ml)
  (modes object)       ; Compile to object files, not a linked executable
  (libraries threads)  ; `threads` library is required
@@ -221,7 +221,7 @@ fn main() {
         // .with_profile("release") // For release builds
         // .with_dune_invocation(DuneInvocation::System) // If opam exec is not desired
 
-    // The target for Dune to build. For `(executables (names math_ops_exe) (modes object))`,
+    // The target for Dune to build. For `(executables (names math_ops) (modes object))`,
     // the target is `<name>.exe.o`, one object holding the OCaml runtime, the program and its C stubs.
     // DuneBuilder will then return the path of that object file.
     let dune_target = "math_ops.exe.o";
@@ -270,8 +270,8 @@ fn main() {
 With the above setup:
 1.  `cargo build` will:
     a.  Execute `my_rust_app/build.rs`.
-    b.  `DuneBuilder` will invoke `dune build` in `ocaml_math_lib/` to compile `math_ops_lib.exe.o`.
-    c.  The `build.rs` script will output `cargo:rustc-link-search` and `cargo:rustc-link-lib` to link `math_ops_lib.a`.
+    b.  `DuneBuilder` will invoke `dune build` in `ocaml_math_lib/` to compile `math_ops.exe.o`.
+    c.  The `build.rs` script will output `cargo:rustc-link-search` and `cargo:rustc-link-lib` to link `libocaml_math_compiled_archive.a`.
     d.  `ocaml-sys` will ensure the OCaml runtime and stdlib are linked.
     e.  Cargo will compile the Rust code and link everything together.
 2.  Run the executable: `target/debug/my_rust_app`.

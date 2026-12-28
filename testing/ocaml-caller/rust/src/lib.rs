@@ -4,7 +4,7 @@
 use ocaml_interop::{
     alloc_error, alloc_ok, BoxRoot, FromOCaml, OCaml, OCamlBytes, OCamlException, OCamlExecutor,
     OCamlExecutorWorker, OCamlFloat, OCamlFloatArray, OCamlInt, OCamlInt32, OCamlInt64, OCamlJob,
-    OCamlList, OCamlRuntime, OCamlUniformArray, ToOCaml,
+    OCamlList, OCamlRef, OCamlRuntime, OCamlUniformArray, ToOCaml,
 };
 use std::{
     future::Future,
@@ -101,9 +101,9 @@ pub fn rust_twice_boxed_i32(cr: &mut OCamlRuntime, num: OCaml<OCamlInt32>) -> OC
     result.to_ocaml(cr)
 }
 
-#[ocaml_interop::export]
-pub fn rust_add_unboxed_floats_noalloc(_cr: &mut OCamlRuntime, num: f64, num2: f64) -> f64 {
-    num * num2
+#[ocaml_interop::export(noalloc)]
+pub fn rust_add_unboxed_floats_noalloc(_cr: &OCamlRuntime, num: f64, num2: f64) -> f64 {
+    num + num2
 }
 
 #[ocaml_interop::export]
@@ -887,3 +887,108 @@ pub fn rust_bytecode_sum5(
 // (testing/prebuilt-caller) and builds with `without-ocamlopt`, where the
 // check is required and compares this copy with the core.
 ocaml_interop::version_check!(callable_rust);
+
+/// A type that needs an OCaml `float` for its conversion, unlike `f64`.
+struct Meters(f64);
+
+unsafe impl FromOCaml<OCamlFloat> for Meters {
+    fn from_ocaml(v: OCaml<OCamlFloat>) -> Self {
+        Meters(v.to_rust())
+    }
+}
+
+#[derive(FromOCaml)]
+struct Distances {
+    #[ocaml(as_ = "OCamlFloat")]
+    first: Meters,
+    #[ocaml(as_ = "OCamlFloat")]
+    second: Meters,
+}
+
+#[ocaml_interop::export(noalloc)]
+pub fn rust_total_distance_noalloc(_cr: &OCamlRuntime, distances: OCaml<Distances>) -> f64 {
+    let distances: Distances = distances.to_rust();
+    distances.first.0 + distances.second.0
+}
+
+/// The arguments are values that are already rooted, and others that have to be converted.
+#[ocaml_interop::export]
+#[allow(clippy::type_complexity)]
+pub fn rust_call_ocaml_closures_with_mixed_arguments(
+    cr: &mut OCamlRuntime,
+    concat_2: BoxRoot<fn(String, String) -> String>,
+    concat_4: BoxRoot<fn(String, String, String, String) -> String>,
+    text: BoxRoot<String>,
+) -> OCaml<(String, String)> {
+    let text_ref: OCamlRef<String> = &text;
+    let result_2: String = match concat_2.try_call(cr, &text, "a") {
+        Ok(result) => result.to_rust(),
+        Err(exception) => panic!("{:?}", exception.message()),
+    };
+    let result_4: String = match concat_4.try_call(cr, text_ref, "b", &text_ref, "c".to_owned()) {
+        Ok(result) => result.to_rust(),
+        Err(exception) => panic!("{:?}", exception.message()),
+    };
+    (result_2, result_4).to_ocaml(cr)
+}
+
+#[ocaml_interop::export(bytecode = "rust_is_odd_byte")]
+pub fn rust_is_odd(_cr: &mut OCamlRuntime, num: i64) -> bool {
+    num & 1 != 0
+}
+
+#[ocaml_interop::export(noalloc, bytecode = "rust_is_odd_noalloc_byte")]
+pub fn rust_is_odd_noalloc(_cr: &OCamlRuntime, num: i64) -> bool {
+    num & 1 != 0
+}
+
+#[ocaml_interop::export]
+pub fn rust_return_describe(cr: &mut OCamlRuntime, num: OCaml<OCamlInt>) -> OCaml<String> {
+    let num: i64 = num.to_rust();
+    // These ones don't return from the exported function
+    let is_even = |n: i64| {
+        return n % 2 == 0;
+    };
+    fn is_big(n: i64) -> bool {
+        return n > 100;
+    }
+    if num < 0 {
+        return "negative".to_ocaml(cr);
+    }
+    for divisor in 2..num {
+        if num % divisor == 0 && !is_even(num) {
+            return format!("odd, divided by {divisor}").to_ocaml(cr);
+        }
+    }
+    match num {
+        0 => return "zero".to_ocaml(cr),
+        n if is_big(n) => "big".to_ocaml(cr),
+        _ => "other".to_ocaml(cr),
+    }
+}
+
+#[ocaml_interop::export]
+pub fn rust_return_same(cr: &mut OCamlRuntime, text: OCaml<String>, same: bool) -> OCaml<String> {
+    if same {
+        return text;
+    }
+    "different".to_ocaml(cr)
+}
+
+#[ocaml_interop::export]
+pub fn rust_return_unit(cr: &mut OCamlRuntime, counter: BoxRoot<OCamlInt>, unwind: bool) {
+    if counter.to_rust::<i64>(cr) == 0 {
+        return;
+    }
+    if unwind {
+        panic!("not zero");
+    }
+}
+
+#[ocaml_interop::export(noalloc)]
+pub fn rust_return_noalloc(_cr: &OCamlRuntime, num: f64) -> f64 {
+    if num < 0.0 {
+        return 0.0;
+    }
+    num
+}

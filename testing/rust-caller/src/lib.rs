@@ -12,6 +12,13 @@ use std::borrow::Borrow;
 #[cfg(test)]
 use ocaml_interop::{bigarray, BoxRoot};
 
+#[cfg(test)]
+mod callback_tests;
+#[cfg(test)]
+mod layout_tests;
+#[cfg(test)]
+mod runtime_tests;
+
 mod ocaml {
     use ocaml_interop::*;
 

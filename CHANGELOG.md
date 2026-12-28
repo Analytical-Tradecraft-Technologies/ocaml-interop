@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Exported Rust functions can return early, including from loops and match arms.
+- OCaml functions and closures with more than three parameters can take
+  a mix of Rust values and rooted OCaml arguments. Conversions support
+  ten-element tuples in both directions.
+
 - Enhanced validation for functions using `#[ocaml_interop::export]`:
     * Functions must be public (`pub`).
     * Functions cannot be `async`.
@@ -56,6 +61,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still planned.
 
 ### Fixed
+
+- Domain guards and exports own their runtime handles so that a callback
+  during a released lock cannot alias the suspended caller's handle.
+- Native exports return untagged booleans in a full machine word. Bytecode
+  wrappers check the argument count before reading the argument array.
+- Passing arbitrary bytes to OCaml strings preserves their contents. Empty
+  bigarrays yield empty slices, and misaligned bigarray data is rejected.
+- Derives support generic marker types, large sets of constant constructors
+  and custom conversions for fields of flat float records. Looking up a
+  named OCaml function can be retried after it is registered.
+- Dune resolves project paths through symlinks and rebuilds the example and
+  test libraries when their Rust or C sources change. The inspector reads
+  boxed doubles and identifies tag-zero blocks.
 
 - ocaml-interop's Rust code no longer refers to the OCaml runtime internal
   `caml_num_domains_running`, which `OCamlRuntime::with_domain_lock` reads to
@@ -245,6 +263,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a non-default profile made the builder panic or read stale objects.
 
 ### Changed
+
+- Converting an out-of-range `i64` to OCaml `int` panics. Use
+  `OCaml::of_i64` to handle the error explicitly.
+- `ocaml!` supports up to 32 arguments. The `OCamlParam` trait now borrows
+  existing roots and takes storage for converted arguments. This replaces
+  `RefOrRooted` and changes the interface for custom implementations.
 
 - A panic caught by `#[ocaml_interop::export]` raises the exception
   registered under the name `"ocaml_interop.rust_panic"` instead of

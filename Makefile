@@ -7,6 +7,8 @@ test:
 	cargo test -p ocaml-interop-derive
 	@echo "Running OCaml interop inspect tests..."
 	cargo test -p ocaml-interop-inspect
+	@echo "Running Dune builder tests..."
+	cargo test -p ocaml-interop-dune-builder
 
 test-examples:
 	@echo "Running rust-caller tests..."
