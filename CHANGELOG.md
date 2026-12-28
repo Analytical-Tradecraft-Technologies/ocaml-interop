@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Rust exports accept qualified runtime paths and unnamed arguments. They keep
+  documentation and attributes, propagate lint allowances to generated helpers
+  and reject `export_name` to keep OCaml declarations in sync with Rust symbols.
 - Exported Rust functions can return early, including from loops and match arms.
 - OCaml functions and closures with more than three parameters can take
   a mix of Rust values and rooted OCaml arguments. Conversions support

@@ -792,3 +792,81 @@ fn test_bytecode_arity_and_auto_generation() {
         }
     }
 }
+
+#[test]
+fn test_export_attributes_on_native_and_generated_functions() {
+    let attrs = quote! {
+        #[doc = " Halves a number."]
+        #[allow(deprecated, clippy::all)]
+        #[expect(unused_variables, reason = "unused runtime")]
+        #[inline(never)]
+    };
+    let input = quote! {
+        #attrs
+        pub fn half(cr: &mut OCamlRuntime, num: f64) -> f64 { num / 2.0 }
+    };
+    let expanded = export_internal_logic(quote! {}, input).unwrap();
+    let generated: syn::File = syn::parse2(expanded).unwrap();
+    let exceptions = quote! {
+        #[allow(deprecated, clippy::all)]
+        #[allow(unused_variables, reason = "unused runtime")]
+    };
+    assert_eq!(generated.items.len(), 3);
+    for item in generated.items {
+        let syn::Item::Fn(function) = item else {
+            panic!("expected a function");
+        };
+        let expected = match function.sig.ident.to_string().as_str() {
+            "half" => quote! { #attrs #[no_mangle] },
+            "__ocaml_interop_half_byte" => quote! { #[doc(hidden)] #[no_mangle] #exceptions },
+            "__ocaml_interop_signature_of_half" => quote! { #[doc(hidden)] #exceptions },
+            name => panic!("unexpected function {name}"),
+        };
+        let actual = function.attrs;
+        assert_eq!(quote!(#(#actual)*).to_string(), expected.to_string());
+    }
+}
+
+#[test]
+fn test_export_runtime_paths_and_patterns() {
+    let export = |runtime: TokenStream| {
+        quote! { pub fn function(#runtime, a: OCaml<String>) {} }
+    };
+    for runtime in [
+        quote! { _: &mut prelude::OCamlRuntime },
+        quote! { mut cr: &mut ::ocaml_interop::OCamlRuntime },
+    ] {
+        let expanded = export_internal_logic(quote! {}, export(runtime)).unwrap();
+        syn::parse2::<syn::File>(expanded).unwrap();
+    }
+    for ty in [
+        quote! { Runtime },
+        quote! { OCamlRuntime<u8> },
+        quote! { (OCamlRuntime,) },
+    ] {
+        assert_rejected(
+            quote! {},
+            export(quote! { cr: &mut #ty }),
+            "OCamlRuntime reference",
+        );
+    }
+    assert_rejected(
+        quote! {},
+        export(quote! { ref cr: &mut OCamlRuntime }),
+        "an identifier or `_`",
+    );
+}
+
+#[test]
+fn test_export_rejects_symbol_renaming() {
+    for attr in [
+        quote! { #[export_name = "other"] },
+        quote! { #[unsafe(export_name = "other")] },
+    ] {
+        assert_rejected(
+            quote! {},
+            quote! { #attr pub fn function(cr: &mut OCamlRuntime, a: OCaml<String>) {} },
+            "`export_name` is not supported",
+        );
+    }
+}

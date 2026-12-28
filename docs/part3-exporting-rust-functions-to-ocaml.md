@@ -21,7 +21,13 @@ pub fn process_bytes(cr: &mut OCamlRuntime, data: OCaml<OCamlBytes>) -> OCaml<OC
     and Rust, ensuring type-safe exchange. It does not perform automatic data conversion;
     instead, it provides safe Rust abstractions (like [`OCaml<T>`](OCaml) and [`BoxRoot<T>`](BoxRoot)) over OCaml values.
     Explicit conversions (e.g., using [`.to_rust()`](OCaml::to_rust)) are performed by user code within the function.
--   The initial argument *must* be [`cr: &mut OCamlRuntime`](OCamlRuntime).
+-   The first argument must be [`&mut OCamlRuntime`](OCamlRuntime) or, with `noalloc`,
+    `&OCamlRuntime`. Qualified paths such as `prelude::OCamlRuntime` work too. Bind the runtime
+    to a name or `_`. The remaining arguments can use patterns such as `_` and `mut list`.
+-   The native function keeps its documentation and attributes. Generated helpers inherit
+    `#[allow(...)]` directives and treat `#[expect(...)]` as `#[allow(...)]`, since a lint may
+    fire only in the native body. The macro rejects `export_name` because the OCaml declaration
+    uses the Rust function name.
 
 ### 3.2 Argument Types and Rooting Considerations
 
