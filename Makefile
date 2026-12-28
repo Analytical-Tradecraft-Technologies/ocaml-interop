@@ -5,6 +5,8 @@ test:
 	cargo test
 	@echo "Running derive crate tests..."
 	cargo test -p ocaml-interop-derive
+	@echo "Running binding generator tests..."
+	cargo test --locked -p ocaml-interop-bindgen
 	@echo "Running OCaml interop inspect tests..."
 	cargo test -p ocaml-interop-inspect
 	@echo "Running Dune builder tests..."
@@ -22,6 +24,8 @@ test-examples:
 	cd docs/examples/tuples; opam exec -- dune test -f
 	@echo "Running Records example (docs/examples/records)..."
 	cd docs/examples/records; opam exec -- dune test -f
+	@echo "Running binding generation example (docs/examples/binding_generation)..."
+	cd docs/examples/binding_generation; opam exec -- dune test -f
 	@echo "Running Variants example (docs/examples/variants)..."
 	cd docs/examples/variants; opam exec -- dune test -f
 	@echo "Running Polymorphic Variants example (docs/examples/polymorphic_variants)..."

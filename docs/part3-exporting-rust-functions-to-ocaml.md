@@ -104,7 +104,12 @@ When OCaml invokes an exported Rust function:
 
 ### 3.5 Bytecode Function Generation
 
-For OCaml projects targeting bytecode compilation, a compatible wrapper function can be generated.
+The export macro generates a wrapper named `__ocaml_interop_<fn_name>_byte` when the
+function takes more than five OCaml arguments or uses unboxed or untagged primitives.
+The [binding generator](crate::user_guides::part8_binding_generation) writes both names
+in the OCaml `external` declaration. To choose a different symbol or request a wrapper
+for another function, set the `bytecode` attribute.
+
 -   **`bytecode = "my_ocaml_bytecode_function_name"` Attribute:**
     ```rust
     # use ocaml_interop::*;
@@ -187,8 +192,8 @@ overhead of boxing these values. The table below summarizes these direct mapping
 | `f64`     | `float`           | `[@@unboxed]` (or on arg/ret type)   |
 | `i64`     | `int64`           | `[@@unboxed]` (or on arg/ret type)   |
 | `i32`     | `int32`           | `[@@unboxed]` (or on arg/ret type)   |
-| `bool`    | `bool`            | `[@untagged]` (or on arg/ret type)    |
-| `isize`   | `int`             | `[@untagged]` (or on arg/ret type)    |
+| `bool`    | `bool`            | `[@untagged]` or `[@@untagged]` (OCaml 5.2+) |
+| `isize`   | `int`             | `[@untagged]` or `[@@untagged]`         |
 | `()`      | `unit`            | None, it must not be `[@untagged]`    |
 
 The generated native wrapper passes an untagged `bool` as a full machine word
@@ -221,7 +226,7 @@ external process_primitive_values :
   (bool [@untagged]) ->
   (float [@unboxed]) ->
   (int32 [@unboxed]) =
-  "" "process_primitive_values"
+  "__ocaml_interop_process_primitive_values_byte" "process_primitive_values"
 ```
 
 ### 3.8 Exported Functions and the Version Check

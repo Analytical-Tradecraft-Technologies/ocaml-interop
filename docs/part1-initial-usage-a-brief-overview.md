@@ -29,7 +29,8 @@ let () =
 ```
 The [`#[ocaml_interop::export]`](export) macro manages FFI boilerplate and panic safety mechanisms. It exposes
 OCaml values to Rust in a type-safe manner; subsequent conversion to Rust types must be performed
-explicitly by the developer. These aspects will be detailed subsequently.
+explicitly by the developer. You can also
+[generate OCaml declarations from Rust](crate::user_guides::part8_binding_generation).
 
 ### 1.2 Invoking OCaml Functions from Rust: An Introduction
 

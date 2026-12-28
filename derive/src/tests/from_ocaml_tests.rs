@@ -5,7 +5,9 @@
 mod tests {
     use crate::common::parsing::{parse_input, EnumKind, VariantKind};
     use crate::from_ocaml::codegen::expand_from_ocaml;
-    use crate::tests::expected::{are_floats, expected_tag_hash, float_record_flag};
+    use crate::tests::expected::{
+        are_floats, expected_tag_hash, float_record_flag, transparent_user_id,
+    };
     use pretty_assertions::assert_eq;
     use proc_macro2::TokenStream;
     use quote::{format_ident, quote};
@@ -110,7 +112,8 @@ mod tests {
         types: &[TokenStream; 2],
         constructor: TokenStream,
     ) {
-        let flag = float_record_flag(&are_floats(types));
+        let are_floats = are_floats(types);
+        let flag = float_record_flag(&are_floats);
         let [first, second] = types;
         let expected = quote! {
             unsafe impl #generics ::ocaml_interop::FromOCaml<#ty> for #ty #bounds {
@@ -130,6 +133,10 @@ mod tests {
                         #constructor
                     }
                 }
+            }
+
+            impl #generics ::ocaml_interop::internal::KnownRecord<::ocaml_interop::internal::direction::FromOCaml> for #ty #bounds {
+                const IS_FLOAT_RECORD: bool = #are_floats;
             }
         };
         let actual = expand_from_ocaml(input).unwrap();
@@ -282,7 +289,8 @@ mod tests {
             quote! { <f64 as :: ocaml_interop :: DefaultOCamlMapping>::OCamlType },
             quote! { <f64 as :: ocaml_interop :: DefaultOCamlMapping>::OCamlType },
         ];
-        let flag = float_record_flag(&are_floats(&types));
+        let are_floats = are_floats(&types);
+        let flag = float_record_flag(&are_floats);
         let expected = quote! {
             unsafe impl :: ocaml_interop :: FromOCaml < Point > for Point {
                 fn from_ocaml(v: :: ocaml_interop :: OCaml < Point >) -> Self {
@@ -304,6 +312,10 @@ mod tests {
                         }
                     }
                 }
+            }
+
+            impl ::ocaml_interop::internal::KnownRecord<::ocaml_interop::internal::direction::FromOCaml> for Point {
+                const IS_FLOAT_RECORD: bool = #are_floats;
             }
         };
 
@@ -327,9 +339,29 @@ mod tests {
                     }
                 }
             }
+
+            impl ::ocaml_interop::internal::KnownRecord<::ocaml_interop::internal::direction::FromOCaml> for Pair {
+                const IS_FLOAT_RECORD: bool = false;
+            }
         };
 
         let actual = expand_from_ocaml(input).unwrap();
+        assert_eq!(actual.to_string(), expected.to_string());
+    }
+
+    #[test]
+    fn test_transparent_tuple_struct_full_expansion() {
+        let expected = quote! {
+            unsafe impl ::ocaml_interop::FromOCaml<UserId> for UserId {
+                fn from_ocaml(v: ::ocaml_interop::OCaml<UserId>) -> Self {
+                    ::ocaml_interop::internal::check_alias::<Self>();
+                    let field: ::ocaml_interop::OCaml<OCamlInt> = unsafe { v.cast() };
+                    Self(field.to_rust())
+                }
+            }
+        };
+
+        let actual = expand_from_ocaml(transparent_user_id()).unwrap();
         assert_eq!(actual.to_string(), expected.to_string());
     }
 

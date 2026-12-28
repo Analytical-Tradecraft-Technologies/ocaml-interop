@@ -84,11 +84,20 @@ field-by-field mapping.
         `#[derive(ToOCaml, FromOCaml)] #[ocaml(as_ = "OCamlPersonRecord")] struct MyPersonStruct { ... }`.
         If the Rust type is generic, the marker type gets the same parameters, unless they are written
         (e.g., `#[ocaml(as_ = "OCamlPair<T>")]`).
-*   **Records of Floats:** OCaml stores a record in which *every* field is declared as `float` as a
-    flat block of unboxed doubles. The derive macros use that layout for structs with named fields
-    when the OCaml type of every field is [`OCamlFloat`]. If the OCaml definition uses another type
-    that is represented as a `float` (e.g., `type meters = float`), map the field with
-    `#[ocaml(as_ = "OCamlFloat")]`, otherwise the layouts will not match.
+    *   Derive [`DefaultOCamlMapping`](derive@DefaultOCamlMapping) to use this struct in
+        another type without specifying `as_` on each field.
+*   **Newtypes** use a single-constructor variant by default. Add `#[ocaml(transparent)]`
+    to a one-field tuple struct to give it the same representation as the field. For
+    example, `struct Meters(f64)` then maps to `type meters = float`. Derive
+    `DefaultOCamlMapping` so the macros can identify this alias. If you use `as_`
+    instead, make sure the target has the same representation.
+*   **Records of floats** use a flat block of doubles when every field in the OCaml record
+    declaration has type `float`. The macros recognize [`OCamlFloat`] and transparent
+    wrappers around it. For an alias defined in OCaml, use `#[ocaml(as_ = "OCamlFloat")]`
+    on the field. A field declared with a type variable such as `'a` remains boxed even
+    if a particular instance uses `float`.
+*   **Binding generation** uses the same layout rules to generate the OCaml type
+    definition. See [Part 8](crate::user_guides::part8_binding_generation).
 *   **Conversion Methods:**
     *   **From OCaml to Rust:** Once the [`FromOCaml<T>`](FromOCaml) trait is implemented via the derive macro,
         an `OCaml<YourRecordMarker>` (where `YourRecordMarker` is the Rust marker type for the OCaml
@@ -115,13 +124,12 @@ between Rust enums and OCaml variants.
     OCaml constructor.
     *   OCaml constructors without arguments (e.g., `| Nothing`) map to Rust
         enum variants without fields (e.g., `Nothing`).
-    *   OCaml constructors with a single argument (e.g., `| IntVal of int`)
-        map to Rust enum variants with a single field (e.g., `IntVal(i64)`).
-        Note that OCaml `int` is typically represented as `i64` in Rust fields.
-    *   OCaml constructors with multiple arguments, often represented as a
-        tuple in OCaml (e.g., `| PairVal of string * int`), map to Rust enum
-        variants with corresponding fields, often a tuple (e.g.,
-        `PairVal(String, i64)`).
+    *   Map a constructor with one argument such as `| IntVal of int` to
+        `IntVal(#[ocaml(as_ = "OCamlInt")] i64)`. By default, `i64` maps to `int64`.
+    *   Map `| PairVal of string * int` to a multi-field tuple variant such as
+        `PairVal(String, #[ocaml(as_ = "OCamlInt")] i64)`.
+    *   Inline records such as `| Rect of { w : float; h : float }` map to struct
+        variants such as `Rect { w: f64, h: f64 }`. Their float fields are boxed.
 
 *   **Order is Crucial:** The most critical aspect when mapping OCaml variants
     is that **the order of variants in your Rust enum definition

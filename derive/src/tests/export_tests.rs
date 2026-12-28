@@ -21,7 +21,22 @@ use quote::{format_ident, quote};
 fn assert_expands_to(attributes: TokenStream, input_function: TokenStream, expected: TokenStream) {
     let expansion = export_internal_logic(attributes, input_function)
         .unwrap_or_else(|e| panic!("Macro expansion failed: {e}"));
-    assert_eq!(expansion.to_string(), expected.to_string());
+    // Every export has a signature function for bindgen. The generator tests
+    // exercise its contents, while these compare both FFI entry points.
+    let mut actual: syn::File = syn::parse2(expansion).unwrap();
+    let expected: syn::File = syn::parse2(expected).unwrap();
+    let syn::Item::Fn(native) = &actual.items[0] else {
+        panic!("missing native function");
+    };
+    let signature_name = format_ident!("__ocaml_interop_signature_of_{}", native.sig.ident);
+    let syn::Item::Fn(description) = actual.items.remove(1) else {
+        panic!("missing function description");
+    };
+    assert_eq!(description.sig.ident, signature_name);
+    assert_eq!(
+        quote! { #actual }.to_string(),
+        quote! { #expected }.to_string()
+    );
 }
 
 /// Asserts that expanding `input_function` as `#[export(attributes)]` fails
@@ -127,7 +142,13 @@ fn expected_ocaml_fn(
 /// OCaml argument through and returns the result unconverted.
 fn assert_expands_with_bytecode(name: &str, input_function: TokenStream, native: TokenStream) {
     let bytecode_name = format!("{name}_byte");
-    let bytecode = expected_bytecode_fn(&bytecode_name, name, &[quote! {}], quote! { result });
+    let bytecode = expected_bytecode_fn(
+        &bytecode_name,
+        name,
+        &[(quote! { ::ocaml_interop::RawOCaml }, quote! {})],
+        quote! { ::ocaml_interop::RawOCaml },
+        quote! { result },
+    );
     assert_expands_to(
         quote! { bytecode = #bytecode_name },
         input_function,
@@ -145,21 +166,25 @@ fn assert_expands_with_bytecode(name: &str, input_function: TokenStream, native:
 fn expected_bytecode_fn(
     bytecode_name: &str,
     native_name: &str,
-    conversions: &[TokenStream],
+    conversions: &[(TokenStream, TokenStream)],
+    native_return: TokenStream,
     convert_result: TokenStream,
 ) -> TokenStream {
     let bytecode_name = format_ident!("{bytecode_name}");
-    let native_name = format_ident!("{native_name}");
+    let native_params = conversions.iter().map(|(ty, _)| ty);
     let raw_names: Vec<_> = (0..conversions.len())
         .map(|index| format_ident!("__ocaml_interop_arg_{index}"))
         .collect();
-    let arguments = conversions.iter().zip(&raw_names).map(|(conversion, raw)| {
-        if conversion.is_empty() {
-            quote! { #raw }
-        } else {
-            quote! { #conversion(#raw) }
-        }
-    });
+    let arguments = conversions
+        .iter()
+        .zip(&raw_names)
+        .map(|((_, conversion), raw)| {
+            if conversion.is_empty() {
+                quote! { #raw }
+            } else {
+                quote! { #conversion(#raw) }
+            }
+        });
     let (attrs, params, setup) = if raw_names.len() <= 5 {
         (
             quote! {},
@@ -178,12 +203,20 @@ fn expected_bytecode_fn(
             },
         )
     };
+    let native_declaration = quote! {
+            extern "C" {
+                #[link_name = #native_name]
+                fn __ocaml_interop_native(#(#raw_names: #native_params),*) -> #native_return;
+            }
+    };
     quote! {
+        #[doc(hidden)]
         #[no_mangle]
         #attrs
         pub extern "C" fn #bytecode_name(#params) -> ::ocaml_interop::RawOCaml {
+            #native_declaration
             #setup
-            let result = #native_name(#(#arguments),*);
+            let result = unsafe { __ocaml_interop_native(#(#arguments),*) };
             #convert_result
         }
     }
@@ -269,7 +302,25 @@ fn test_primitive_arg_and_return() {
             quote! { #runtime #result },
             true,
         );
-        assert_expands_to(quote! {}, input_function, expected);
+        let (convert, alloc) = if ty.to_string() == "f64" {
+            (
+                quote! { ::ocaml_interop::internal::float_val },
+                quote! { ::ocaml_interop::internal::alloc_float(result) },
+            )
+        } else {
+            (
+                quote! { ::ocaml_interop::internal::int64_val },
+                quote! { ::ocaml_interop::internal::alloc_int64(result) },
+            )
+        };
+        let bytecode = expected_bytecode_fn(
+            &format!("__ocaml_interop_{name}_byte"),
+            &name.to_string(),
+            &[(ty.clone(), convert)],
+            ty,
+            alloc,
+        );
+        assert_expands_to(quote! {}, input_function, quote! { #expected #bytecode });
     }
 }
 
@@ -294,7 +345,11 @@ fn test_bool_arg_and_return() {
     let bytecode = expected_bytecode_fn(
         "process_bool_byte",
         "process_bool",
-        &[quote! { ::ocaml_interop::internal::int_val }],
+        &[(
+            quote! { isize },
+            quote! { ::ocaml_interop::internal::int_val },
+        )],
+        quote! { isize },
         quote! { ::ocaml_interop::internal::make_ocaml_int(result) },
     );
     assert_expands_to(
@@ -455,7 +510,23 @@ fn test_multiple_args_mixed_types() {
         quote! { #runtime #name #count #is_active #result },
         true,
     );
-    assert_expands_to(quote! {}, input_function, expected);
+    let raw = quote! { ::ocaml_interop::RawOCaml };
+    let bytecode = expected_bytecode_fn(
+        "__ocaml_interop_process_data_byte",
+        "process_data",
+        &[
+            (raw.clone(), quote! {}),
+            (raw.clone(), quote! {}),
+            (raw.clone(), quote! {}),
+            (
+                quote! { f64 },
+                quote! { ::ocaml_interop::internal::float_val },
+            ),
+        ],
+        raw,
+        quote! { result },
+    );
+    assert_expands_to(quote! {}, input_function, quote! { #expected #bytecode });
 }
 
 /// Generic OCaml types are passed to `OCaml::new` whole.
@@ -623,13 +694,29 @@ fn test_bytecode_all_primitives_args_and_return() {
         "process_all_primitives_byte",
         "process_all_primitives",
         &[
-            quote! { ::ocaml_interop::internal::int64_val },
-            quote! { ::ocaml_interop::internal::float_val },
-            quote! { ::ocaml_interop::internal::int_val },
-            quote! { ::ocaml_interop::internal::int_val },
-            quote! { ::ocaml_interop::internal::int32_val },
-            quote! {},
+            (
+                quote! { i64 },
+                quote! { ::ocaml_interop::internal::int64_val },
+            ),
+            (
+                quote! { f64 },
+                quote! { ::ocaml_interop::internal::float_val },
+            ),
+            (
+                quote! { isize },
+                quote! { ::ocaml_interop::internal::int_val },
+            ),
+            (
+                quote! { isize },
+                quote! { ::ocaml_interop::internal::int_val },
+            ),
+            (
+                quote! { i32 },
+                quote! { ::ocaml_interop::internal::int32_val },
+            ),
+            (quote! { ::ocaml_interop::RawOCaml }, quote! {}),
         ],
+        quote! { i64 },
         quote! { ::ocaml_interop::internal::alloc_int64(result) },
     );
     assert_expands_to(
@@ -637,4 +724,71 @@ fn test_bytecode_all_primitives_args_and_return() {
         input_function,
         quote! { #native #bytecode },
     );
+}
+
+#[test]
+fn test_lifetimes_in_ocaml_types() {
+    let expand =
+        |input_function| export_internal_logic(quote! {}, input_function).map(|ts| ts.to_string());
+    let explicit = expand(quote! {
+        pub fn same(cr: &mut OCamlRuntime, s: OCaml<'_, String>) -> OCaml<'_, String> { s }
+    });
+    let elided = expand(quote! {
+        pub fn same(cr: &mut OCamlRuntime, s: OCaml<String>) -> OCaml<String> { s }
+    });
+    // The only difference is in the types written by the user
+    assert_eq!(
+        explicit.unwrap().replace("OCaml < '_ , ", "OCaml < "),
+        elided.unwrap()
+    );
+}
+
+#[test]
+fn test_bytecode_names() {
+    let input = quote! {
+        pub fn test_fn(cr: &mut OCamlRuntime, arg: OCaml<OCamlInt>) -> OCaml<OCamlInt> { arg }
+    };
+    assert_rejected(
+        quote! { bytecode = "test-fn" },
+        input.clone(),
+        "`test-fn` is not a valid name",
+    );
+    let generated = export_internal_logic(quote! { bytecode = "r#type" }, input)
+        .unwrap()
+        .to_string();
+    assert!(
+        generated.contains("fn r#type"),
+        "Unexpected code: {generated}"
+    );
+}
+
+#[test]
+fn test_bytecode_arity_and_auto_generation() {
+    for count in 1..=7 {
+        let args = (0..count).map(|i| format_ident!("arg{i}"));
+        let input = quote! {
+            pub fn sum(_cr: &mut OCamlRuntime, #(#args: OCaml<OCamlInt>),*) {}
+        };
+        for explicit in [true, false] {
+            let attrs = if explicit {
+                quote! { bytecode = "sum_byte" }
+            } else {
+                quote! {}
+            };
+            let generated = export_internal_logic(attrs, input.clone())
+                .unwrap()
+                .to_string();
+            assert_eq!(generated.contains("argv"), count > 5, "{count} args");
+            let name = if explicit {
+                "sum_byte"
+            } else {
+                "__ocaml_interop_sum_byte"
+            };
+            assert_eq!(
+                generated.contains(name),
+                explicit || count > 5,
+                "{count} args"
+            );
+        }
+    }
 }

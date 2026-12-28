@@ -74,6 +74,8 @@ jobs:
         run: cargo build --locked
       - name: test
         run: cargo test --locked
+      - name: Test binding generator
+        run: cargo test --locked -p ocaml-interop-bindgen
       - name: Test derive crate
         run: cargo test --locked -p ocaml-interop-derive
       - name: Test the inspector and Dune builder
@@ -88,6 +90,8 @@ jobs:
         run: cd docs/examples/tuples; opam exec -- dune test -f
       - name: Test Records Example
         run: cd docs/examples/records; opam exec -- dune test -f
+      - name: Test Binding Generation Example
+        run: cd docs/examples/binding_generation; opam exec -- dune test -f
       - name: Test Variants Example
         run: cd docs/examples/variants; opam exec -- dune test -f
       - name: Test Polymorphic Variants Example

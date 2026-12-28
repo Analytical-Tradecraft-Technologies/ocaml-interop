@@ -35,6 +35,18 @@ external sum5 :
 external add_7ints : int -> int -> int -> int -> int -> int -> int -> int
   = "rust_rust_add_7ints_byte" "rust_rust_add_7ints"
 
+(* Automatic wrappers for native primitives with no explicit bytecode name. *)
+external twice_float : (float[@unboxed]) -> (float[@unboxed])
+  = "__ocaml_interop_rust_twice_unboxed_float_byte" "rust_twice_unboxed_float"
+
+external add_floats : (float[@unboxed]) -> (float[@unboxed]) -> (float[@unboxed])
+  = "__ocaml_interop_rust_add_unboxed_floats_noalloc_byte"
+    "rust_add_unboxed_floats_noalloc"
+[@@noalloc]
+
+external return_same : string -> (bool[@untagged]) -> string
+  = "__ocaml_interop_rust_return_same_byte" "rust_return_same"
+
 (* Fails with [name] and both values when [actual] is not [expected]. *)
 let check name to_string expected actual =
   if actual <> expected then
@@ -54,4 +66,8 @@ let () =
     check "is_odd" string_of_int expected (Bool.to_int (is_odd input));
     check "is_odd_noalloc" string_of_int expected (Bool.to_int (is_odd_noalloc input))
   done;
+  check "automatic float" string_of_float 5.0 (twice_float 2.5);
+  check "automatic noalloc" string_of_float 3.75 (add_floats 1.25 2.5);
+  check "automatic mixed" Fun.id "text" (return_same "text" true);
+  check "automatic mixed" Fun.id "different" (return_same "text" false);
   print_endline "primitive stubs ok"

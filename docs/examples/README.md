@@ -2,6 +2,13 @@
 
 This directory contains various examples demonstrating the use of the `ocaml-interop` library to call Rust code from OCaml and vice-versa.
 
+## Binding generation
+
+The [binding generation example](binding_generation/) uses `ocaml-interop-bindgen` to
+generate the `Types` and `Functions` modules from Rust. Run it from the repository
+root with `opam exec -- dune test -f docs/examples/binding_generation`. The generated
+OCaml file is `_build/default/docs/examples/binding_generation/generated_bindings.ml`.
+
 ## Running the Examples
 
 The method for running each example depends on whether it is primarily an OCaml program calling Rust, or a Rust program calling OCaml.

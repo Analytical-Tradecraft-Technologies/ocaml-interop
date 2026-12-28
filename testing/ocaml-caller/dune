@@ -22,3 +22,21 @@
   (progn
    (run ./bytecode_stubs.exe)
    (run ./bytecode_stubs.bc.exe))))
+
+(rule
+ (copy rust/round_trip_bindings.ml round_trip_bindings.ml))
+
+; Compile the generated declarations against the same Rust exports in both modes.
+(executable
+ (name round_trip)
+ (modules round_trip round_trip_bindings)
+ (modes byte_complete exe)
+ (flags (:standard -w +a-4-32..39-40..42-44-45-60-69-70 -warn-error +a))
+ (libraries alcotest base callable_rust threads.posix))
+
+(rule
+ (alias runtest)
+ (action
+  (progn
+   (run ./round_trip.exe)
+   (run ./round_trip.bc.exe))))
