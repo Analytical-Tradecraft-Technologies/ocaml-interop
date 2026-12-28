@@ -5,18 +5,17 @@ with [`ocaml-interop`](https://github.com/tizoc/ocaml-interop).
 
 ## Usage
 
-1. Derive `OCamlDescriber` (and `DefaultOCamlMapping` for types used in fields of other types)
-   alongside `ToOCaml` / `FromOCaml`.
+1. Derive `OCamlType` to implement `ToOCaml`, `FromOCaml`, `DefaultOCamlMapping` and
+   `OCamlDescriber` together.
 2. Export functions with `#[ocaml_interop::export]`.
-3. Add a small generator binary in your crate that builds a `Module` and prints `root.render()?`:
+3. Add a small generator binary in your crate that builds a `Module`. Use `root.render()?`
+   for the `.ml` file and `root.render_interface()?` for the optional `.mli` file.
 
 ```rust
-use ocaml_interop::{
-    DefaultOCamlMapping, FromOCaml, OCaml, OCamlDescriber, OCamlList, OCamlRuntime, ToOCaml,
-};
+use ocaml_interop::{OCaml, OCamlList, OCamlRuntime, OCamlType, ToOCaml};
 use ocaml_interop_bindgen::{signature, Error, Module};
 
-#[derive(ToOCaml, FromOCaml, DefaultOCamlMapping, OCamlDescriber)]
+#[derive(OCamlType)]
 pub struct Person {
     name: String,
     friends: Vec<Person>,

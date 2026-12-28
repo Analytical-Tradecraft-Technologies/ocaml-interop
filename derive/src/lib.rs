@@ -3,6 +3,8 @@
 
 extern crate proc_macro;
 use proc_macro::TokenStream;
+use proc_macro2::TokenStream as TokenStream2;
+use quote::quote;
 use syn::ItemFn;
 
 mod common;
@@ -125,6 +127,25 @@ pub fn to_ocaml_derive(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(FromOCaml, attributes(ocaml))]
 pub fn from_ocaml_derive(input: TokenStream) -> TokenStream {
     expand_derive(input, from_ocaml::codegen::expand_from_ocaml)
+}
+
+/// Derives [`ToOCaml`](macro@ToOCaml), [`FromOCaml`](macro@FromOCaml),
+/// [`DefaultOCamlMapping`](macro@DefaultOCamlMapping) and [`OCamlDescriber`](macro@OCamlDescriber).
+///
+/// The same attributes and requirements apply as when deriving all four separately.
+/// For one-way conversions, derive just the traits the type needs.
+#[proc_macro_derive(OCamlType, attributes(ocaml))]
+pub fn ocaml_type_derive(input: TokenStream) -> TokenStream {
+    expand_derive(input, expand_ocaml_type)
+}
+
+fn expand_ocaml_type(input: TokenStream2) -> common::Result<TokenStream2> {
+    // Stop at the first error so a bad attribute is reported only once.
+    let to_ocaml = to_ocaml::codegen::expand_to_ocaml(input.clone())?;
+    let from_ocaml = from_ocaml::codegen::expand_from_ocaml(input.clone())?;
+    let mapping = ocaml_describer::codegen::expand_default_ocaml_mapping(input.clone())?;
+    let describer = ocaml_describer::codegen::expand_ocaml_describer(input)?;
+    Ok(quote! { #to_ocaml #from_ocaml #mapping #describer })
 }
 
 #[cfg(test)]

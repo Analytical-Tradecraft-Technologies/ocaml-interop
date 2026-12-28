@@ -45,8 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     * `#[derive(FromOCaml)]` - Automatically generates `FromOCaml` trait implementations for structs and enums.
     * `#[derive(OCamlDescriber)]` describes the OCaml representation of a Rust type.
     * `#[derive(DefaultOCamlMapping)]` lets other types use it in their fields without an explicit `as_` attribute.
+    * `#[derive(OCamlType)]` combines all four derives.
 - `ocaml-interop-bindgen` generates OCaml types and `external` declarations
-  from Rust exports. See Part 8 of the guide for a runnable Dune example.
+  from Rust exports. `Module::render_interface` generates a matching `.mli` file.
+  See Part 8 of the guide for a runnable Dune example.
 - `#[ocaml_interop::export]` generates bytecode stubs automatically when
   needed. Use `bytecode = "..."` to choose the symbol name.
 - A single-field tuple struct can use `#[ocaml(transparent)]` to take the

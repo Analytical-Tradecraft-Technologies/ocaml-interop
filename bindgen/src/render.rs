@@ -16,7 +16,7 @@ use crate::{
     error,
     layout::{self, Declaration, Layout, PlacedType, Scope},
     names::{self, Kind},
-    Error, NOT_SUPPORTED,
+    Error, Module, NOT_SUPPORTED,
 };
 
 const RENAME_TYPE: &str = "Use `#[ocaml(name = \"...\")]` or `ty_as` to give it another name";
@@ -25,8 +25,18 @@ const RENAME_TAG: &str = "Use `#[ocaml(tag = \"...\")]` to give it another name"
 const RENAME_FUNCTION: &str = "Use `external_as` to give it another name";
 const RENAME_MODULE: &str = "Give it another name";
 
-pub fn render(layout: &Layout) -> Result<String, Error> {
+#[derive(Clone, Copy)]
+pub enum FileKind {
+    /// `.ml`
+    Implementation,
+    /// `.mli`
+    Interface,
+}
+
+pub fn render(module: &Module, kind: FileKind) -> Result<String, Error> {
+    let layout = Layout::new(module)?;
     let mut renderer = Renderer {
+        kind,
         types: &layout.types,
         modules: Vec::new(),
         scopes: vec![Names::default()],
@@ -48,6 +58,7 @@ struct Names {
 }
 
 struct Renderer<'a> {
+    kind: FileKind,
     types: &'a HashMap<TypeId, PlacedType>,
     /// The names of the modules that are being written, from the outermost one
     modules: Vec<String>,
@@ -76,7 +87,10 @@ impl Renderer<'_> {
                 Declaration::External { name, signature } => self.external(name, signature)?,
                 Declaration::Module { name, contents } => {
                     names::check(name, Kind::Uppercase, "the name of a module", RENAME_MODULE)?;
-                    self.line(&format!("module {name} = struct"));
+                    self.line(&match self.kind {
+                        FileKind::Implementation => format!("module {name} = struct"),
+                        FileKind::Interface => format!("module {name} : sig"),
+                    });
                     self.modules.push((*name).to_owned());
                     self.scopes.push(Names::default());
                     self.scope(contents)?;

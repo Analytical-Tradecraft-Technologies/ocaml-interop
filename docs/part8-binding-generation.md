@@ -6,7 +6,7 @@ the module after a Rust change keeps the signatures, field order and constructor
 
 ### 8.1 Overview
 
-1.  Derive `OCamlDescriber` for the types, together with the conversions.
+1.  Derive `OCamlType` on the Rust types to expose.
 2.  Export the functions with `#[ocaml_interop::export]`, as usual.
 3.  Write a small program that chooses what to declare, and in which modules.
 4.  Run it in the build, and use its output as an OCaml module.
@@ -14,18 +14,16 @@ the module after a Rust change keeps the signatures, field order and constructor
 ### 8.2 Describe the Types
 
 ```rust
-use ocaml_interop::{
-    DefaultOCamlMapping, FromOCaml, OCaml, OCamlDescriber, OCamlInt, OCamlRuntime, ToOCaml,
-};
+use ocaml_interop::{OCaml, OCamlInt, OCamlRuntime, OCamlType, ToOCaml};
 
-#[derive(FromOCaml, ToOCaml, DefaultOCamlMapping, OCamlDescriber)]
+#[derive(OCamlType)]
 pub struct Person {
     name: String,
     #[ocaml(as_ = "OCamlInt")]
     age: i64,
 }
 
-#[derive(FromOCaml, ToOCaml, DefaultOCamlMapping, OCamlDescriber)]
+#[derive(OCamlType)]
 pub struct Team {
     name: String,
     members: Vec<Person>,
@@ -39,7 +37,10 @@ pub fn add_member(cr: &mut OCamlRuntime, team: OCaml<Team>, person: OCaml<Person
 }
 ```
 
-Derive `OCamlDescriber` on the types that appear in generated signatures.
+`#[derive(OCamlType)]` expands to `#[derive(ToOCaml, FromOCaml, DefaultOCamlMapping, OCamlDescriber)]`.
+For one-way conversions, derive the traits you need individually. Include `OCamlDescriber`
+on types that appear in generated signatures.
+
 The `DefaultOCamlMapping` derive on `Person` lets the macros infer the type of
 `members` without an explicit `#[ocaml(as_ = "OCamlList<Person>")]`. On `age`,
 `#[ocaml(as_ = "OCamlInt")]` changes the default mapping of `i64` from `int64` to `int`.
@@ -285,7 +286,16 @@ Copy the generated file into the directory that uses it.
  (copy rust/generated_bindings.ml generated_bindings.ml))
 ```
 
-Keep both outputs in one rule so parallel Dune jobs never write to the same Cargo directory.
+To generate an optional `.mli` interface, have the binary print the result of
+`root.render_interface()?` when passed `--interface`. It exposes all declarations and
+retains the `external` signatures. Add `generated_bindings.mli` to the same rule’s
+`targets`, add this action inside `progn`, and copy the file alongside the `.ml` file.
+
+```lisp
+(with-stdout-to generated_bindings.mli (run target/debug/generate_team_bindings --interface))
+```
+
+Keep all outputs in one rule so parallel Dune jobs never write to the same Cargo directory.
 The generator reads signatures without calling the exported functions or conversions.
 It can link without the OCaml runtime because the linker discards unused code. If you see
 undefined `caml_` symbols, check for calls into the runtime, `-C link-dead-code`, or exported
