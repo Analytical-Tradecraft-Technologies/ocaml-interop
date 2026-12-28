@@ -75,6 +75,10 @@ impl OCamlRuntime {
     /// OCaml runtime shutdown and release resources once dropped.
     ///
     /// Returns `Err(String)` if called more than once.
+    // Keep the caml_startup reference in callers of init. OCaml's bytecode
+    // runtime lacks this symbol, even when it links the Rust archive into
+    // the executable (for example, in dune utop).
+    #[inline]
     pub fn init() -> Result<OCamlRuntimeStartupGuard, String> {
         #[cfg(not(feature = "no-caml-startup"))]
         {
