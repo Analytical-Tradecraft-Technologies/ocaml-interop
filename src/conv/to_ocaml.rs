@@ -268,10 +268,15 @@ where
     A: ToOCaml<OCamlA>,
 {
     fn to_ocaml<'a>(&self, cr: &'a mut OCamlRuntime) -> OCaml<'a, OCamlList<OCamlA>> {
-        let mut result = BoxRoot::new(OCaml::empty_list());
-        for elt in self.iter().rev() {
-            let ov = elt.to_boxroot(cr);
-            let cons = alloc_cons(cr, &ov, &result);
+        let Some((last, rest)) = self.split_last() else {
+            return OCaml::empty_list();
+        };
+        // Each cons cell keeps its head alive, so the next head can reuse the root.
+        let mut element = last.to_boxroot(cr);
+        let mut result = alloc_cons(cr, &element, &OCaml::empty_list()).root();
+        for elt in rest.iter().rev() {
+            element.keep(elt.to_ocaml(cr));
+            let cons = alloc_cons(cr, &element, &result);
             result.keep(cons);
         }
         cr.get(&result)

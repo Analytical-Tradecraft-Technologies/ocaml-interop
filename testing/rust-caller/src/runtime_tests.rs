@@ -40,3 +40,17 @@ fn test_roots_change_between_immediate_and_heap_values() {
         }
     });
 }
+
+#[test]
+fn test_list_conversion_preserves_mixed_values_through_gc() {
+    with_domain_lock(|cr| {
+        for len in [0, 1, 20_000] {
+            let input = (0..len)
+                .map(|n| (n % 4 != 3).then(|| format!("element {n}")))
+                .collect::<Vec<_>>();
+            let list: BoxRoot<OCamlList<Option<String>>> = input.to_boxroot(cr);
+            crate::ocaml::gc_compact(cr, ());
+            assert_eq!(list.to_rust::<Vec<Option<String>>>(cr), input);
+        }
+    });
+}
