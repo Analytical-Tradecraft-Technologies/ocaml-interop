@@ -134,6 +134,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are shared many times was expanded once per path, which grows
   exponentially, and a cycle was expanded down to the depth limit.
 
+- Joining a Rust worker that finished using OCaml before shutdown but exited
+  afterwards no longer blocks waiting to unregister from the stopped runtime.
+
 - `OCamlRuntime::with_domain_lock` called before `OCamlRuntime::init` no
   longer crashes. The thread's failed registration with OCaml was mistaken for
   an earlier one, and entering the runtime then dereferenced null state
