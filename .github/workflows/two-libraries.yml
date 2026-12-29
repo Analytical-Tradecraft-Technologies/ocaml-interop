@@ -33,10 +33,7 @@ jobs:
         os: [ubuntu-latest]
         ocaml-version: ["5.2.1", "5.3.0", "5.4.1", "5.5.1"]
         include:
-          # macos-15 for now: macos-latest (macOS 26) jobs were often cancelled
-          # unstarted, with GitHub reporting macOS arm64 runner capacity constraints.
-          - os: macos-15
-            ocaml-version: "5.5.1"
+          # The macOS job in build.yml runs this test on its existing runner.
           # setup-ocaml's Windows compiler is MinGW, so the test's dune rules
           # build the Rust for the GNU target.
           - os: windows-latest
