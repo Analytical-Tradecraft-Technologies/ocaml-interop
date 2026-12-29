@@ -47,6 +47,10 @@ external add_floats : (float[@unboxed]) -> (float[@unboxed]) -> (float[@unboxed]
 external return_same : string -> (bool[@untagged]) -> string
   = "__ocaml_interop_rust_return_same_byte" "rust_return_same"
 
+external last_text :
+  string list -> unit -> string -> (bool[@untagged]) -> string
+  = "__ocaml_interop_rust_last_text_byte" "rust_last_text"
+
 (* Fails with [name] and both values when [actual] is not [expected]. *)
 let check name to_string expected actual =
   if actual <> expected then
@@ -70,4 +74,5 @@ let () =
   check "automatic noalloc" string_of_float 3.75 (add_floats 1.25 2.5);
   check "automatic mixed" Fun.id "text" (return_same "text" true);
   check "automatic mixed" Fun.id "different" (return_same "text" false);
+  check "argument patterns" Fun.id "c" (last_text [ "a"; "b"; "c" ] () "ignored" true);
   print_endline "primitive stubs ok"

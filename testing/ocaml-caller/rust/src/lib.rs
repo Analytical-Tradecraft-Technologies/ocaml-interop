@@ -994,3 +994,20 @@ pub fn rust_return_noalloc(_cr: &OCamlRuntime, num: f64) -> f64 {
     }
     num
 }
+
+/// Exercise an unnamed runtime and ignored raw, rooted and primitive arguments.
+#[ocaml_interop::export]
+pub fn rust_last_text(
+    _: &mut crate::OCamlRuntime,
+    mut texts: OCaml<OCamlList<String>>,
+    _: OCaml<()>,
+    _: BoxRoot<String>,
+    _: bool,
+) -> OCaml<String> {
+    let mut last = texts.hd().expect("empty list");
+    while let Some((text, rest)) = texts.uncons() {
+        last = text;
+        texts = rest;
+    }
+    last
+}
