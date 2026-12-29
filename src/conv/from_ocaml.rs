@@ -4,8 +4,8 @@
 use crate::{
     mlvalues::{
         double::{double_flat_field, double_val},
-        field_val, tag, OCamlBytes, OCamlFloat, OCamlFloatArray, OCamlInt, OCamlInt32, OCamlInt64,
-        OCamlList, OCamlUniformArray,
+        int32_val, int64_val, tag, OCamlBytes, OCamlFloat, OCamlFloatArray, OCamlInt, OCamlInt32,
+        OCamlInt64, OCamlList, OCamlUniformArray,
     },
     value::OCaml,
 };
@@ -61,15 +61,13 @@ unsafe impl FromOCaml<OCamlInt> for i32 {
 
 unsafe impl FromOCaml<OCamlInt32> for i32 {
     fn from_ocaml(v: OCaml<OCamlInt32>) -> Self {
-        let val = unsafe { field_val(v.raw(), 1) };
-        unsafe { *(val as *const i32) }
+        unsafe { int32_val(v.raw()) }
     }
 }
 
 unsafe impl FromOCaml<OCamlInt64> for i64 {
     fn from_ocaml(v: OCaml<OCamlInt64>) -> Self {
-        let val = unsafe { field_val(v.raw(), 1) };
-        unsafe { *(val as *const i64) }
+        unsafe { int64_val(v.raw()) }
     }
 }
 

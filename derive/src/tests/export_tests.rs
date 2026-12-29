@@ -248,6 +248,10 @@ fn test_catch_panics_raises_caught_panics_in_ocaml() {
     ] {
         assert!(wrapped.contains(expected), "{expected:?} missing from {wrapped}");
     }
+    assert!(
+        !wrapped.contains("unreachable"),
+        "redundant panic after raise: {wrapped}"
+    );
 }
 
 /// In debug builds, a bytecode shim panics when called with the wrong number

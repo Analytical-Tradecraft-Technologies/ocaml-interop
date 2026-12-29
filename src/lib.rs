@@ -462,10 +462,11 @@ pub mod internal {
     ///
     /// # Safety
     /// The OCaml runtime must be initialized and the current thread must hold
-    /// the OCaml runtime lock.
+    /// the OCaml runtime lock. The raise skips Rust destructors, so the caller
+    /// must own nothing that needs dropping after handing over the payload.
     pub unsafe fn process_panic_payload_and_raise_ocaml_exception(
         panic_payload: Box<dyn ::std::any::Any + Send>,
-    ) {
+    ) -> ! {
         let msg = match panic_payload.downcast::<String>() {
             Ok(msg) => *msg,
             Err(panic_payload) => match panic_payload.downcast_ref::<&str>() {
@@ -477,7 +478,7 @@ pub mod internal {
         // Freeing Rust memory does not touch the OCaml heap, so `ocaml_msg`
         // stays valid until it is raised.
         drop(msg);
-        raise_panic_message(ocaml_msg);
+        raise_panic_message(ocaml_msg)
     }
 }
 

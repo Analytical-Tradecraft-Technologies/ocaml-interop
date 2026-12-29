@@ -51,6 +51,9 @@ external last_text :
   string list -> unit -> string -> (bool[@untagged]) -> string
   = "__ocaml_interop_rust_last_text_byte" "rust_last_text"
 
+external return_unit : int -> (bool[@untagged]) -> unit
+  = "__ocaml_interop_rust_return_unit_byte" "rust_return_unit"
+
 (* Fails with [name] and both values when [actual] is not [expected]. *)
 let check name to_string expected actual =
   if actual <> expected then
@@ -75,4 +78,11 @@ let () =
   check "automatic mixed" Fun.id "text" (return_same "text" true);
   check "automatic mixed" Fun.id "different" (return_same "text" false);
   check "argument patterns" Fun.id "c" (last_text [ "a"; "b"; "c" ] () "ignored" true);
+
+  (* This executable registers no Rust_panic constructor. A panic must
+     transfer control to the OCaml handler through Failure in both modes. *)
+  (match return_unit 1 true with
+   | () -> failwith "panicking export returned normally"
+   | exception Failure message -> check "panic fallback" Fun.id "not zero" message);
+  return_unit 0 true;
   print_endline "primitive stubs ok"

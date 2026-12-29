@@ -334,10 +334,7 @@ pub unsafe fn run_version_check(library: &str, versions: &LibraryVersions) -> Ra
     match outcome {
         Ok(Ok(())) => UNIT,
         Ok(Err(message)) => raise_failure(message),
-        Err(payload) => {
-            crate::internal::process_panic_payload_and_raise_ocaml_exception(payload);
-            std::process::abort();
-        }
+        Err(payload) => crate::internal::process_panic_payload_and_raise_ocaml_exception(payload),
     }
 }
 
