@@ -21,8 +21,8 @@ libc = "0.2"
 # the dune rule relies on. The build-once CI job turns it off and adds
 # `ocaml-interop/without-ocamlopt`, so the Rust archive is built without OCaml
 # and the C parts are compiled separately for each OCaml version.
-# The OCaml programs start the runtime themselves, and the bytecode runtime
-# has no caml_startup for OCamlRuntime::init to reference.
-default = ["ocaml-interop/default", "ocaml-interop/no-caml-startup"]
+# Exercise bytecode linking with the ordinary default features. Libraries
+# that never call OCamlRuntime::init must not need caml_startup.
+default = ["ocaml-interop/default"]
 
 [workspace]
