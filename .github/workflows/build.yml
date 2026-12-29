@@ -27,6 +27,14 @@ jobs:
             ocaml-version: "5.5.1"
     steps:
       - uses: actions/checkout@v4
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      # Build first, while ocamlopt is still absent, as in build-once-platform.yml.
+      - name: Build the OCaml-caller archive without OCaml
+        if: runner.os == 'macOS'
+        run: bash scripts/build-caller-archive.sh
       - name: OCaml/Opam cache
         id: ocaml-interop-opam-cache
         uses: actions/cache@v4
@@ -37,14 +45,22 @@ jobs:
         uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: ${{ matrix.ocaml-version }}
+      - run: opam install dune alcotest base
+      # Share one ARM runner across the macOS suites. Run the link checks
+      # before enabling dynamic_lookup for the main build's test cdylibs.
+      - name: Build and test c/lib
+        if: runner.os == 'macOS'
+        run: opam exec -- dune build @c/runtest
+      - name: Build, hide symbols and run the two-library test
+        if: runner.os == 'macOS'
+        run: opam exec -- dune build @testing/two-libraries/runtest
+      - name: Link the prebuilt archive and run the OCaml-caller tests
+        if: runner.os == 'macOS'
+        run: opam exec -- sh testing/prebuilt-caller/run.sh dist _prebuilt-caller
       - name: Set Opam env
         run: opam env | tr '\n' ' ' >> "$GITHUB_ENV"
       - name: Add Opam switch to PATH
         run: opam var bin >> "$GITHUB_PATH"
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
       # The test cdylibs leave OCaml runtime symbols for the final link, which
       # macOS refuses by default. Current macOS images install Rust through
       # Homebrew's rustup, so the Cargo home directory may not exist yet.
@@ -62,7 +78,6 @@ jobs:
         run: cargo test --locked -p ocaml-interop-bindgen
       - name: Test derive crate
         run: cargo test --locked -p ocaml-interop-derive
-      - run: opam install dune alcotest base
       - name: Test the inspector and Dune builder
         run: OPAMSWITCH="$(opam switch show)" cargo test --locked -p ocaml-interop-inspect -p ocaml-interop-dune-builder
       - name: Rust caller test
