@@ -74,7 +74,8 @@ impl OCamlRuntime {
     /// Returns a `OCamlRuntimeStartupGuard` that will perform the
     /// OCaml runtime shutdown and release resources once dropped.
     ///
-    /// Returns `Err(String)` if called more than once.
+    /// Returns `Err(String)` on a repeated call, when the host program has
+    /// already started OCaml, or when startup is disabled by `no-caml-startup`.
     // Keep the caml_startup reference in callers of init. OCaml's bytecode
     // runtime lacks this symbol, even when it links the Rust archive into
     // the executable (for example, in dune utop).
@@ -82,8 +83,6 @@ impl OCamlRuntime {
     pub fn init() -> Result<OCamlRuntimeStartupGuard, String> {
         #[cfg(not(feature = "no-caml-startup"))]
         {
-            use std::sync::atomic::{AtomicBool, Ordering};
-
             static INIT_CALLED: AtomicBool = AtomicBool::new(false);
 
             if INIT_CALLED
@@ -91,6 +90,11 @@ impl OCamlRuntime {
                 .is_err()
             {
                 return Err("OCaml runtime already initialized".to_string());
+            }
+            // INIT_CALLED only tracks this copy of the crate. The runtime's
+            // domain count also sees startup by OCaml or another library.
+            if runtime_is_running() {
+                return Err("OCaml runtime already started by the host program".to_string());
             }
             unsafe {
                 let arg0 = c"ocaml".as_ptr() as *const ocaml_sys::Char;

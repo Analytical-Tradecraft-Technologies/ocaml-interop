@@ -39,6 +39,7 @@ fn with_domain_lock_requires_a_running_runtime() {
     assert!(before_init.contains(not_running), "{before_init}");
 
     let guard = OCamlRuntime::init().expect("init the OCaml runtime");
+    assert!(OCamlRuntime::init().is_err());
     // The failed call above must not have stopped this thread from entering
     // the runtime once it runs.
     assert_eq!(round_trip_through_ocaml("same thread"), "same thread");

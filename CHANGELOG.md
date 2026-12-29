@@ -73,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rust libraries that never call `OCamlRuntime::init` link with the OCaml
   bytecode runtime without enabling `no-caml-startup`. The feature and
   `OCAML_INTEROP_NO_CAML_STARTUP` remain available to disable startup.
+- `OCamlRuntime::init` returns an error if the host program has already
+  started OCaml. A second startup could crash the process.
 
 - Domain guards and exports own their runtime handles so that a callback
   during a released lock cannot alias the suspended caller's handle.
