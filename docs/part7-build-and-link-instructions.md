@@ -129,6 +129,28 @@ To run:
 ```
 This integrated approach simplifies the build process, as Dune manages the compilation and linking of both OCaml and Rust components.
 
+### 7.1.6 Freeing Boxroot's Memory (Optional)
+
+An OCaml program needs no setup or teardown call for ocaml-interop. A program
+that wants the memory holding Rust's roots of OCaml values freed before it
+exits, to keep a leak checker quiet, can tear Boxroot down as the last thing
+it does, after joining its domains and stopping any Rust threads that entered
+OCaml:
+
+```ocaml
+(* With ocaml-interop-c (section 7.3): *)
+let () = Ocaml_interop_c.teardown ()
+
+(* In a default build, which compiles the same C into the Rust library: *)
+external teardown : unit -> unit = "ocaml_interop_c_teardown"
+let () = teardown ()
+```
+
+Afterwards Rust can no longer create a `BoxRoot`. The rules and the reasons
+for them are under "Teardown" in `c/README.md`. Rust no longer exports
+`ocaml_interop_setup` and `ocaml_interop_teardown`; a program that bound
+them drops the first and binds the C above instead of the second.
+
 ## 7.2 Rust Programs Calling OCaml Code
 
 This section explains how to build Rust executables or libraries that call functions written in OCaml. It involves compiling the OCaml code into a static library, using a `build.rs` script in the Rust project to manage the OCaml compilation and linking, and correctly handling the OCaml runtime and FFI declarations.

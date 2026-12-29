@@ -1,8 +1,8 @@
 ; The version check rejecting incompatible versions, end to end: one Rust
 ; crate built as a library would ship it (`without-ocamlopt`), whose checks
 ; advertise made-up versions to the real core in ocaml_interop_c. It is the
-; only Rust in its programs, so its symbols need no hiding. Skipped on
-; Windows, like the rest of the two-library test.
+; only Rust in its programs, so its symbols need no hiding. Not run on
+; Windows yet, unlike the rest of the two-library test.
 
 (rule
  (enabled_if

@@ -21,6 +21,9 @@ ocaml-interop's Rust code needs some C that reads OCaml's headers:
   program calls instead of OCaml's `caml_c_thread_register` and
   `caml_c_thread_unregister`, so that the copies share one count per thread
   (see [Thread registration](#thread-registration)).
+- **The Boxroot teardown** (`ocaml_interop_c_teardown`), which OCaml programs
+  call, not Rust: the program has one Boxroot, whichever Rust libraries use
+  it (see [Teardown](#teardown)).
 
 By default, the build scripts of `ocaml-boxroot-sys`, `ocaml-sys` and
 ocaml-interop compile that C with whichever `ocamlopt` they find, so the Rust
@@ -41,8 +44,9 @@ this repository's own dune files also call it `ocaml_interop_c`:
 | `ocaml_sys_helpers.c` | This repository: the `ocaml-sys` helper that ocaml-interop calls, written from its declaration |
 | `ocaml_interop_runtime.c` | This repository: `ocaml_interop_runtime_started`. ocaml-interop's build script compiles the same file in a default build |
 | `ocaml_interop_threads.c` | This repository: the per-thread registration count and the global setup mutex. ocaml-interop's build script compiles the same file in a default build |
-| `ocaml_interop.h` | This repository: declares the functions above that ocaml-interop's Rust code calls |
-| `ocaml_interop_c.ml` | This repository: keeps the C objects in the link, and defines the exception raised for Rust panics (see below) |
+| `ocaml_interop_teardown.c` | This repository: the Boxroot teardown (see below). ocaml-interop's build script compiles the same file in a default build |
+| `ocaml_interop.h` | This repository: declares the functions above that ocaml-interop's Rust code calls, and the C-only helpers they share |
+| `ocaml_interop_c.ml` | This repository: keeps the C objects in the link, defines the exception raised for Rust panics, and binds the teardown (see below) |
 | `version_check.ml` | This repository: the core's side of the version check with each library's Rust (see below) |
 
 ## Using it
@@ -177,6 +181,71 @@ versions. The module is linked because the library is linked with
 Check" in `docs/part7-build-and-link-instructions.md`; the frozen values are
 listed at the top of `version_check.ml`.
 
+## Teardown
+
+`Ocaml_interop_c.teardown ()` tears down the program's Boxroot, freeing the
+memory that holds Rust's roots of OCaml values. A program whose Rust is built
+in a default build, which links no `ocaml-interop-c`, binds the same C itself:
+`external teardown : unit -> unit = "ocaml_interop_c_teardown"`.
+ocaml-interop's Rust no longer exports `ocaml_interop_setup` or
+`ocaml_interop_teardown`: with several libraries each copy's would be
+hidden, and the Boxroot belongs to the program, not to one copy. There is no
+setup to call: Boxroot sets itself up when the first root is created.
+
+Calling it is optional. The system reclaims that memory when the process
+exits, so it is only worth calling to keep a leak checker quiet, typically
+as the last thing the program does, with `OCAMLRUNPARAM=c` so that the
+runtime frees its own memory at exit too. Nothing calls it automatically,
+from `at_exit` or otherwise: when the program exits, other domains and
+threads, such as a Rust library's worker threads, may still be using
+Boxroot, and freeing it under them would corrupt memory to save none.
+
+It must be called from OCaml (any thread holding its domain's lock), and:
+
+- **No other domain may be running.** It raises `Invalid_argument`
+  otherwise; join every domain first.
+- **No thread that ocaml-interop registered with OCaml may still be
+  registered**, other than the calling thread. It raises `Invalid_argument`
+  otherwise. Such threads keep their registration until they exit, so stop
+  them (a library's worker threads, for example) first.
+- **No other thread may be using a root while it runs, and afterwards no
+  thread may create, read or modify one**, in Rust or in C. Not checked: the
+  other threads this concerns are the domain's other OCaml threads, which
+  may be running Rust without the domain lock. Rust's `BoxRoot::new` panics
+  instead of creating a root, and a `BoxRoot` that outlives the teardown may
+  be dropped, which then does nothing, but not read. So a library
+  initialised later, such as one loaded with Dynlink, fails its version
+  check, which roots a value.
+
+Dropping is all that happens to most roots that outlive the teardown: those
+of the calls still on the stack, as in `testing/two-libraries/teardown.ml`,
+and those held in Rust thread-locals, which each thread drops when it exits,
+and the main thread possibly while the process exits, after the teardown.
+
+It is idempotent: once Boxroot is torn down, a call returns at once. The
+teardown is final, even if no root had been created yet. The OCaml runtime
+keeps running, so OCaml code, new domains and Rust code that roots nothing
+keep working.
+
+Boxroot itself expects to be torn down only after the runtime has shut down.
+Two of its parts keep running with the runtime: its GC scanning hook, which
+checks Boxroot's status and scans nothing after a teardown, and its domain
+termination hook, which finds a domain's Boxroot state through a per-thread
+cache that still points at the freed state on any thread that used Boxroot.
+That hook runs when a domain ends, including the main domain when the runtime
+shuts down at exit with `OCAMLRUNPARAM=c`, and would free the pools again.
+So the teardown installs a hook around Boxroot's that first clears the
+cache of the thread ending the domain. `testing/two-libraries/teardown.ml`
+and the `testing/ocaml-caller` test run with `OCAMLRUNPARAM=c` and freed
+memory scribbled to check this, except on Windows: there OCaml's own
+cleanup at exit crashes every program, with or without ocaml-interop (see
+`testing/two-libraries/dune`), so a leak check with `OCAMLRUNPARAM=c` is not
+possible there anyway.
+
+A program started from Rust does not call it: dropping
+`OCamlRuntimeStartupGuard` shuts the runtime down and then tears Boxroot
+down.
+
 ## Rust declarations
 
 ocaml-interop calls this C through `src/c_ffi/generated.rs`, which bindgen
@@ -209,4 +278,7 @@ build compiles that crate's copy of it, while the Rust declarations are
 generated from this one. `c/check-vendored-boxroot.sh` checks this in CI.
 After the crate is upgraded, copy its `vendor/boxroot` files into `c/lib`
 again, reapply `c/boxroot-windows.patch`, update the version above, and
-regenerate the Rust declarations.
+regenerate the Rust declarations. Check `ocaml_interop_teardown.c` against
+the new release too: it clears Boxroot's per-thread
+`bxr_cached_domain_state` and relies on what Boxroot does after a teardown
+(see [Teardown](#teardown)).

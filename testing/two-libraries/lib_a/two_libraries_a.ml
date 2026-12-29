@@ -70,3 +70,12 @@ external watchdog_start : int -> unit = "two_libraries_a_watchdog_start"
 
 (** Stops the watchdog started by [watchdog_start]. *)
 external watchdog_stop : unit -> unit = "two_libraries_a_watchdog_stop"
+
+(** Starts a thread that registers with OCaml through library A's Rust and
+    stays registered until [release_thread]. Returns once it has registered.
+    Only library A has this and [release_thread]. *)
+external hold_thread : unit -> unit = "two_libraries_a_hold_thread"
+
+(** Lets the thread started by [hold_thread] exit, and waits until it has
+    exited and been unregistered. *)
+external release_thread : unit -> unit = "two_libraries_a_release_thread"

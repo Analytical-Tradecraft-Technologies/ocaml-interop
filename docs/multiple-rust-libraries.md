@@ -1,10 +1,10 @@
 # Several Rust libraries in one OCaml program
 
 Several OCaml libraries may each ship Rust code built with ocaml-interop, and
-one OCaml application may link them all. This document describes how that is
-meant to work, what has been verified, and what is still to do. The first
-part, a tool that hides a library's Rust symbols and a test that links two
-such libraries, is in this repository; the rest is planned.
+one OCaml application may link them all. This document describes how that
+works and what has been verified. Everything it describes is in this
+repository: the shared core that such libraries depend on, a script that
+hides each library's Rust symbols, and a test that links two libraries.
 
 ## The problem
 
@@ -14,31 +14,63 @@ everything it uses, so each library's archive has its own copy of Rust std
 and of ocaml-interop, with the same symbol names as every other copy.
 
 Linking two such archives into one executable succeeds without an error or a
-warning on Linux (GNU ld) and macOS (ld64). The linker resolves each
-duplicated symbol to one copy, so the libraries silently share state that
-each expects to own. For example, the second library's
-`std::panic::set_hook` replaces the first library's hook. Code that works with
-one library breaks once a second one is linked.
+warning on Linux (GNU ld), macOS (ld64) and Windows (MinGW GNU ld). The
+linker resolves each duplicated symbol to one copy, so the libraries silently
+share state that each expects to own. For example, the second library's
+`std::panic::set_hook` replaces the first library's hook. Code that works
+with one library breaks once a second one is linked.
 
 ## Design
 
-- **A shared core, linked once per executable by dune.** It has an OCaml part
-  (one `RustPanic` exception, and a registry of versions for a handshake with
-  each library's Rust) and a small C part: Boxroot, a per-thread count of
-  OCaml thread registrations with a global mutex, and accessors for the
-  runtime's state. The C part exists today as the dune library
-  `ocaml_interop_c` in `c/lib` (see `c/README.md`). It is used when the Rust
-  is built with `default-features = false` and the `without-ocamlopt`
-  feature, which makes the Rust archive independent of the OCaml version, so
-  it is built once per platform.
+- **A shared core, linked once per executable by dune**: the opam package
+  `ocaml-interop-c`, the dune library in `c/lib` (see
+  [`c/README.md`](../c/README.md)). Its OCaml part defines the one
+  `Ocaml_interop_c.Rust_panic` exception, the core's side of the version
+  check, and `Ocaml_interop_c.teardown`. Its C part has Boxroot, the
+  per-thread count of OCaml thread registrations with a global setup mutex,
+  the Boxroot teardown, and accessors for the runtime's state. A library uses
+  it when its Rust is built with `default-features = false` and the
+  `without-ocamlopt` feature, which makes the Rust archive independent of the
+  OCaml version, so it is built once per platform.
 - **Each library's Rust archive is post-processed** so that every symbol it
   defines is local except the library's own entry points: the functions its
   OCaml code binds with `external`. The archive stays static, and its copies
   of std and ocaml-interop become private to it. Entry point names must be
   unique across libraries.
 - **A two-way version check** between each Rust copy of ocaml-interop and the
-  core, so a library built against an incompatible core fails at startup
-  instead of misbehaving.
+  core, so that a library built against an incompatible core stops the
+  program at startup instead of misbehaving.
+
+## What the copies share through the core
+
+Everything that must exist once per program, whichever libraries use it,
+lives in the core rather than in each copy of ocaml-interop:
+
+- **The version check.** Each library's OCaml module calls its Rust's check
+  when it is initialised; each side rejects the other if their ABI versions
+  are incompatible, and until a library's check has passed its exported
+  functions panic. See [The version check](../c/README.md#the-version-check)
+  and section 7.3 of the user guides.
+- **One `Rust_panic` exception.** A panic in any library's exported function
+  raises `Ocaml_interop_c.Rust_panic`, which the core registers. Each program
+  used to register its own exception, and with several libraries the last
+  registration won. See
+  [The panic exception](../c/README.md#the-panic-exception).
+- **The thread registration count.** OCaml does not count registrations:
+  `caml_c_thread_register` returns 0 when the thread is already registered,
+  when systhreads is not initialised, and on error alike, and
+  `caml_c_thread_unregister` detaches a thread whoever registered it. When
+  each copy registered threads itself, the first copy to release a thread at
+  exit detached it while the others still used it. Every copy now acquires
+  and releases threads through one count per thread in the core, so a thread
+  stays registered until the last copy releases it, whatever order the
+  copies' thread-local destructors run in. See
+  [Thread registration](../c/README.md#thread-registration).
+- **Boxroot and its teardown.** The program has one Boxroot, in which every
+  copy roots values. OCaml programs that want its memory freed before they
+  exit call `Ocaml_interop_c.teardown`; the copies no longer export
+  `ocaml_interop_setup` and `ocaml_interop_teardown`, which would have been
+  hidden with the rest of each copy. See [Teardown](../c/README.md#teardown).
 
 ## Hiding a library's symbols
 
@@ -58,17 +90,48 @@ the final link resolves them against the single copy in the executable.
   linker keeps only one copy of each group across all its inputs. Left in
   place, both libraries end up sharing one copy of that group, and the second
   library crashes on its first panic.
-- **Windows (MinGW, COFF)**: not supported yet; the script fails with a
-  message saying so.
+- **Windows (MinGW, x86_64 COFF)**: the Linux recipe (`ld -r --whole-archive`,
+  then `objcopy --keep-global-symbols`) with the MinGW binutils
+  (`x86_64-w64-mingw32-ld`, `-objcopy` and so on, which a MinGW OCaml
+  installs), plus five COFF steps:
+  1. Rust std's raw-dylib import-library members, which hold `.idata$N`
+     sections, are kept out of `ld -r` and copied into the output archive
+     unchanged. The final link assembles each DLL's import table by sorting
+     those sections by member name, an order `ld -r` scrambles. They define
+     only import symbols, which hold no state.
+  2. `_tls_used` is renamed around `ld -r`. GNU ld's PE postscript runs even
+     for a relocatable link, and fails it with "unable to fill in
+     DataDictionary[9]" while the symbol is undefined.
+  3. The `.pdata` sections are renamed around `ld -r`, because the same
+     postscript sorts the function table in place. In a relocatable link
+     that corrupts it (849 of 1861 entries started at 0), and SEH unwinding
+     crashed on the first panic.
+  4. Sections that were marked `IMAGE_SCN_LNK_REMOVE`, such as `.llvmbc`,
+     are removed, because `ld -r` drops that flag and the final link would
+     then place them in the program.
+  5. The COMDAT flag is cleared from every section left with one, and the
+     script fails if any COMDAT remains: the COFF counterpart of removing
+     `.group` on Linux. With Rust 1.94.1, `.rdata$.refptr._tls_used` stayed
+     COMDAT, and without this step every test crashed at startup.
 
-The script checks its output and fails, writing nothing, if a defined global
-symbol is not in the list, if a listed symbol is not defined, or, on Linux, if
-any section group is left.
+  The script also leaves std's empty split-DWARF (`.dwo`) members out of a
+  working copy of the archive, since objcopy refuses to rewrite an archive
+  that holds them.
+
+The script checks its output and fails, writing nothing, if:
+
+- a defined global symbol is not in the list, or a listed symbol is not
+  defined;
+- on Linux, any section group is left;
+- on Windows, any COMDAT section is left, hiding changed which symbols are
+  undefined, `_tls_used` or a `.pdata` section was left renamed, or an import
+  member defines anything but import symbols.
 
 ## What has been verified
 
-On macOS arm64 (ld64) and Linux aarch64 (GNU ld 2.40), with two Rust
-staticlibs built from the same source and hidden as above:
+On macOS arm64 (ld64), Linux aarch64 (GNU ld 2.40) and Windows x86_64 MinGW
+(GNU ld 2.47, OCaml 5.5.1), with two Rust staticlibs built from the same
+source and hidden as above:
 
 - each library's panic hook sees only that library's panics;
 - `catch_unwind` works in each library, including in threads it spawns;
@@ -76,54 +139,31 @@ staticlibs built from the same source and hidden as above:
   the panic is caught inside it or raised to OCaml;
 - thread-local destructors run separately for each copy.
 
-`testing/two-libraries` checks the OCaml side of this: two OCaml libraries,
-each with its own Rust crate built with `without-ocamlopt` and hidden by the
-script, linked with `ocaml_interop_c` into one executable. It checks that
-each library's hook sees only its own panics, that a panic in either library
-raises `RustPanic`, that nested calls between the libraries through OCaml
-panic and unwind correctly, that both libraries share the one Boxroot across
-collections and compactions, and that threads spawned by either library call
-OCaml. The `Two libraries` workflow runs it on Linux x86_64 for each
-supported OCaml version and on macOS arm64. It is disabled on Windows.
-Without the hiding step, the link still succeeds and four of its five checks
-fail; on Linux, keeping the section groups crashes it.
+`testing/two-libraries` checks this from OCaml: two OCaml libraries, each
+with its own Rust crate built with `without-ocamlopt` and hidden by the
+script, linked with the core into one executable. Its five original checks
+are that each library's hook sees only its own panics, that a panic in either
+library raises `Ocaml_interop_c.Rust_panic`, that nested calls between the
+libraries through OCaml panic and unwind correctly, that both libraries share
+the one Boxroot across collections and compactions, and that threads spawned
+by either library call OCaml. It also checks that a thread entering OCaml
+through both libraries stays registered until both have released it,
+whichever library's thread-local destructors run first, and that domains and
+threads register through both libraries at once without deadlocking. A
+second program, `teardown.ml`, tears the shared Boxroot down through the
+core while both libraries hold roots. The `Two libraries` workflow runs them
+on Linux x86_64 for each supported OCaml version, on macOS arm64, and on
+Windows x86_64 (MinGW). Without the hiding step, the link still succeeds on
+all three platforms, and four of the five original checks fail; on Linux,
+keeping the section groups crashes it.
 
-Two facts about OCaml 5.2 to 5.5 shape the planned thread registration
-count:
+## Still open
 
-- `caml_c_thread_register` returns 0 when the thread is already registered,
-  when systhreads is not initialised, and on error alike, so a caller cannot
-  tell whether it should unregister later.
-- `caml_c_thread_unregister` detaches any registered thread; it does not
-  count registrations.
-
-Each copy of ocaml-interop registers a thread on its first call into OCaml
-from that thread, and unregisters it from a thread-local destructor only if
-its own registration returned 1. With two copies, only the copy that
-registered the thread unregisters it, when its destructor runs; any
-thread-local destructor in either copy that runs after that and calls OCaml
-finds the thread detached. Rust runs thread-local destructors in reverse
-order of first use on macOS and Linux, so whether this happens depends on the
-order in which the thread first used each value.
-
-## Follow-up changes
-
-1. **Two-way version check.** Each Rust copy registers its ocaml-interop
-   version with the core at startup and checks the core's version; the core
-   rejects copies it is incompatible with. (The C declarations that the Rust
-   uses are already generated with bindgen and checked against the core's
-   headers in CI; see `c/README.md`.)
-2. **One `RustPanic` exception** in the core's OCaml module. Today each
-   program registers its own exception as `"rust_panic_exn"`; with several
-   libraries, the last registration would win.
-3. **A per-thread registration count and a global mutex in the core's C.**
-   Every copy registers and unregisters threads through it, so a thread is
-   registered on the first registration and unregistered on the last. Tests
-   cover thread exit in either order of the copies' destructors, and the
-   interplay between the mutex and the OCaml domain lock.
-4. **Setup and teardown in the core.** ocaml-interop's
-   `ocaml_interop_setup` and `ocaml_interop_teardown` are hidden with the
-   rest of each copy, and tearing Boxroot down belongs to the one Boxroot in
-   the core.
-5. **Symbol hiding on Windows** (MinGW, COFF), and enabling the two-library
-   test there.
+- Entry point names must be unique across every library in a program.
+  Nothing checks this before the final link, which then fails.
+- Only libraries whose Rust is built with `without-ocamlopt` can share a
+  program. A default build compiles its own copy of the C, Boxroot included,
+  into its archive, so a program can link at most one such library, and not
+  together with `ocaml-interop-c`.
+- The end-to-end version check test (`testing/two-libraries/version-mismatch`)
+  does not run on Windows yet.
