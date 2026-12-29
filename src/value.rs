@@ -386,8 +386,14 @@ impl<'a, A, Err> OCaml<'a, Result<A, Err>> {
 }
 
 impl<'a, A> OCaml<'a, OCamlList<A>> {
-    /// Returns an OCaml nil (empty list) value.
-    pub fn nil(_: &'a mut OCamlRuntime) -> Self {
+    /// Returns an empty list. Existing callers can keep passing the runtime
+    /// or use [`OCaml::empty_list`] to avoid borrowing it altogether.
+    pub fn nil(_: &mut OCamlRuntime) -> Self {
+        Self::empty_list()
+    }
+
+    /// Returns the immediate OCaml value for an empty list without allocating.
+    pub fn empty_list() -> Self {
         OCaml {
             _marker: PhantomData,
             raw: EMPTY_LIST,
