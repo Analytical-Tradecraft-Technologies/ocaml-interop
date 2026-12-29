@@ -65,7 +65,7 @@ type my_variant =
 #[derive(ToOCaml, FromOCaml)]
 enum MyEnum {
     EmptyTag,
-    TagWithInt(#[ocaml(as_ = "OCamlInt")] i64),
+    TagWithInt(isize),
 }
 
 // ...

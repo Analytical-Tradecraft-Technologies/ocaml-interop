@@ -290,7 +290,7 @@ pub fn rust_call_ocaml_closure(
     ocaml_function: BoxRoot<fn(OCamlInt) -> OCamlInt>,
 ) -> OCaml<Result<OCamlInt, String>> {
     let call_result: Result<i64, String> = ocaml_function
-        .try_call(cr, &0i64)
+        .try_call(cr, 0i64)
         .map(|call_result| call_result.to_rust())
         .map_err(|exception| exception.message().unwrap_or("no message".to_string()));
     call_result.to_ocaml(cr)
@@ -302,7 +302,7 @@ pub fn rust_call_ocaml_closure_and_return_exn(
     ocaml_function: BoxRoot<fn(OCamlInt) -> OCamlInt>,
 ) -> OCaml<Result<OCamlInt, OCamlException>> {
     let call_result: Result<OCaml<OCamlInt>, OCaml<OCamlException>> =
-        ocaml_function.try_call(cr, &0i64);
+        ocaml_function.try_call(cr, 0i64);
 
     match call_result {
         Ok(value) => {
