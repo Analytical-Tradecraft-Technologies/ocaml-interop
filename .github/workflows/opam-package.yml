@@ -3,7 +3,7 @@ name: opam package
 # Checks ocaml-interop-c.opam, the package that installs c/lib (see
 # c/README.md): opam lint, then an install through the opam file's own build
 # instructions, with c/lib's tests, on the oldest compiler the file accepts.
-# per-version-c.yml tests the same C in place on every compiler and platform.
+# per-version-c.yml and the macOS build test the same C in place.
 on:
   push:
     branches: [ master ]

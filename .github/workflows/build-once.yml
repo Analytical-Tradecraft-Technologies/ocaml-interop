@@ -21,14 +21,7 @@ jobs:
       # The same compilers as the build workflow.
       ocaml-versions: '["5.2.1", "5.3.0", "5.4.1", "5.5.1"]'
 
-  macos:
-    uses: ./.github/workflows/build-once-platform.yml
-    with:
-      # macos-15 for now: macos-latest (macOS 26) jobs were often cancelled
-      # unstarted, with GitHub reporting macOS arm64 runner capacity constraints.
-      os: macos-15
-      ocaml-versions: '["5.5.1"]'
-
+  # macOS builds and links the same archive in build.yml on one runner.
   windows:
     uses: ./.github/workflows/build-once-platform.yml
     with:
