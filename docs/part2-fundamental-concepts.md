@@ -52,11 +52,17 @@ The traits [`ToOCaml<T>`](ToOCaml) and [`FromOCaml<T>`](FromOCaml) are provided 
     -   Example: `let rust_int: i64 = ocaml_int_value.to_rust();`
 
 **Common Type Mappings:**
--   Rust `i64` corresponds to OCaml `int` (represented as [`OCamlInt`]).
-    An OCaml `int` has one fewer bit than a machine word. The conversion panics if the value does not fit.
+-   Rust `isize` maps to OCaml `int` ([`OCamlInt`]). An OCaml `int` has one fewer bit than a
+    machine word. Converting an out-of-range `isize` or `i64` to `int`, or an out-of-range `int`
+    to `i32`, panics. Use [`OCaml::of_i64`] and [`OCaml::to_i64`] to handle the full range.
+-   In derived types, `i64` and `i32` map to OCaml `int64` and `int32` by default. Use
+    `#[ocaml(as_ = "OCamlInt")]` on either field to represent it as an OCaml `int`.
 -   Rust `f64` corresponds to OCaml `float` (represented as [`OCamlFloat`]).
--   Rust `String`/`&str` corresponds to OCaml `string`.
--   Rust `Vec<T>` corresponds to OCaml `list` or `array` (e.g., [`OCamlList<T>`](OCamlList),
-    [`OCamlUniformArray<T>`](OCamlUniformArray)).
+-   Rust `String` and `&str` convert to OCaml `string`. Converting back to `String` replaces
+    invalid UTF-8 sequences with the replacement character. Use `try_as_str()` to check UTF-8
+    without copying or `as_bytes()` to read the original bytes.
+-   Rust `Vec<T>` and `&[T]` map to [`OCamlList<T>`](OCamlList) by default. They can also
+    produce [`OCamlUniformArray<T>`](OCamlUniformArray) or, for `f64`, [`OCamlFloatArray`].
+    Convert lists and arrays back to `Vec<T>` for owned Rust data.
 -   Rust `Option<T>` corresponds to OCaml `option`.
 -   Rust `Result<T, E>` corresponds to OCaml `result` (often with [`OCaml<String>`](OCaml) for error types).

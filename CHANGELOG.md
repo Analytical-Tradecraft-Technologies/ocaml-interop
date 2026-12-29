@@ -54,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A single-field tuple struct can use `#[ocaml(transparent)]` to take the
   representation of its field. Borrowed views can use `as_` to share the
   OCaml type of their owned counterparts.
+- Derived types map `isize`, `&str` and `&[T]` to OCaml `int`, `string` and
+  lists. Rust slices can also produce OCaml arrays, and vectors can produce
+  bigarrays. Conversion from `isize` checks the OCaml integer range.
+- `OCaml::try_as_str` checks UTF-8 in OCaml strings and bytes without panicking.
 - **Default type mappings**: `DefaultOCamlMapping` and `DefaultRustMapping` traits for automatic type inference in derive macros.
 - `scripts/hide-symbols.sh` also supports Windows (MinGW, x86_64 COFF), with
   MinGW binutils, and the two-library test in `testing/two-libraries` runs

@@ -202,69 +202,68 @@ impl<T> OCaml<'static, Option<T>> {
     }
 }
 
-impl<'a> OCaml<'a, String> {
-    /// Returns an `[u8]` reference to the internal bytes of this value.
-    pub fn as_bytes(&self) -> &'a [u8] {
-        let s = self.raw;
-        unsafe {
-            assert!(
-                tag_val(s) == tag::STRING,
-                "attempt to perform a string operation on an OCaml value that is not a string"
-            );
-            slice::from_raw_parts(string_val(s), caml_string_length(s))
+// OCaml strings and bytes share a representation and can both contain arbitrary bytes.
+macro_rules! impl_string_accessors {
+    ($ty:ty) => {
+        impl<'a> OCaml<'a, $ty> {
+            /// Borrows the raw bytes without checking for UTF-8.
+            ///
+            /// # Data races
+            ///
+            /// OCaml `bytes` are mutable. Prevent all writes while Rust borrows the data.
+            /// Concurrent mutation, including from another OCaml domain, is undefined behavior.
+            /// Protect the read with the same lock as the writers or avoid sharing the value.
+            /// Copying also requires a stable source while the copy runs.
+            pub fn as_bytes(&self) -> &'a [u8] {
+                let s = self.raw;
+                unsafe {
+                    assert!(
+                        tag_val(s) == tag::STRING,
+                        "attempt to perform a string operation on an OCaml value that is not a string"
+                    );
+                    slice::from_raw_parts(string_val(s), caml_string_length(s))
+                }
+            }
+
+            /// Returns a `str` reference to the internal bytes of this value.
+            ///
+            /// Keep the contents unchanged throughout the borrow. See
+            /// [`as_bytes`](Self::as_bytes).
+            ///
+            /// # Panics
+            ///
+            /// Panics if the bytes do not form a valid UTF-8 string. Use [`try_as_str`](Self::try_as_str)
+            /// to handle that case.
+            pub fn as_str(&self) -> &'a str {
+                self.try_as_str().unwrap()
+            }
+
+            /// Returns a `str` reference to the internal bytes of this value, or an error if they do not
+            /// form a valid UTF-8 string.
+            ///
+            /// Keep the contents unchanged throughout the borrow. See
+            /// [`as_bytes`](Self::as_bytes).
+            pub fn try_as_str(&self) -> Result<&'a str, str::Utf8Error> {
+                str::from_utf8(self.as_bytes())
+            }
+
+            /// Returns a `str` reference to the internal bytes of this value.
+            ///
+            /// # Safety
+            ///
+            /// The caller must ensure the contents are valid UTF-8.
+            ///
+            /// Keep the contents unchanged throughout the borrow. See
+            /// [`as_bytes`](Self::as_bytes).
+            pub unsafe fn as_str_unchecked(&self) -> &'a str {
+                str::from_utf8_unchecked(self.as_bytes())
+            }
         }
-    }
-
-    /// Returns a `str` reference to the internal bytes of this value.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the bytes do not form a valid utf8 string.
-    pub fn as_str(&self) -> &'a str {
-        str::from_utf8(self.as_bytes()).unwrap()
-    }
-
-    /// Returns a `str` reference to the internal bytes of this value.
-    ///
-    /// # Safety
-    ///
-    /// No checks are performed to ensure that the returned value is a valid utf8 string.
-    pub unsafe fn as_str_unchecked(&self) -> &'a str {
-        str::from_utf8_unchecked(self.as_bytes())
-    }
+    };
 }
 
-impl<'a> OCaml<'a, OCamlBytes> {
-    /// Returns an `[u8]` reference to the internal bytes of this value.
-    pub fn as_bytes(&self) -> &'a [u8] {
-        let s = self.raw;
-        unsafe {
-            assert!(
-                tag_val(s) == tag::STRING,
-                "attempt to perform a string operation on an OCaml value that is not a string"
-            );
-            slice::from_raw_parts(string_val(s), caml_string_length(s))
-        }
-    }
-
-    /// Returns a `str` reference to the internal bytes of this value.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the bytes do not form a valid utf8 string.
-    pub fn as_str(&self) -> &'a str {
-        str::from_utf8(self.as_bytes()).unwrap()
-    }
-
-    /// Returns a `str` reference to the internal bytes of this value.
-    ///
-    /// # Safety
-    ///
-    /// No checks are performed to ensure that the returned value is a valid utf8 string.
-    pub unsafe fn as_str_unchecked(&self) -> &'a str {
-        str::from_utf8_unchecked(self.as_bytes())
-    }
-}
+impl_string_accessors!(String);
+impl_string_accessors!(OCamlBytes);
 
 impl OCaml<'_, OCamlInt> {
     /// Converts an OCaml int to an `i64`.
@@ -483,6 +482,13 @@ impl<A: bigarray::BigarrayElt> OCaml<'_, bigarray::Array1<A>> {
     }
 
     /// Get underlying data as Rust slice
+    ///
+    /// # Data races
+    ///
+    /// Concurrent mutation of the borrowed data is undefined behavior. Prevent writes
+    /// by other domains and native code while Rust uses this slice, including writes to
+    /// overlapping views (`Bigarray.Array1.sub`) or a mapped file (`Unix.map_file`).
+    /// Avoid sharing the data or use the same lock as the writers.
     ///
     /// # Panics
     ///
