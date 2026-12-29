@@ -54,7 +54,7 @@ pub fn signature(input: TokenStream) -> TokenStream {
 
 fn expand_derive(
     input: TokenStream,
-    expand: fn(proc_macro2::TokenStream) -> common::Result<proc_macro2::TokenStream>,
+    expand: fn(proc_macro2::TokenStream) -> syn::Result<proc_macro2::TokenStream>,
 ) -> TokenStream {
     expand(input.into())
         .unwrap_or_else(|err| err.to_compile_error())
@@ -139,7 +139,7 @@ pub fn ocaml_type_derive(input: TokenStream) -> TokenStream {
     expand_derive(input, expand_ocaml_type)
 }
 
-fn expand_ocaml_type(input: TokenStream2) -> common::Result<TokenStream2> {
+fn expand_ocaml_type(input: TokenStream2) -> syn::Result<TokenStream2> {
     // Stop at the first error so a bad attribute is reported only once.
     let to_ocaml = to_ocaml::codegen::expand_to_ocaml(input.clone())?;
     let from_ocaml = from_ocaml::codegen::expand_from_ocaml(input.clone())?;
