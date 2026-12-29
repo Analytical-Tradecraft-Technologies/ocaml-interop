@@ -97,7 +97,9 @@ field-by-field mapping.
     on the field. A field declared with a type variable such as `'a` remains boxed even
     if a particular instance uses `float`.
 *   **Binding generation** uses the same layout rules to generate the OCaml type
-    definition. See [Part 8](crate::user_guides::part8_binding_generation).
+    definition. `#[derive(OCamlType)]` combines both conversions with
+    [`DefaultOCamlMapping`](derive@DefaultOCamlMapping) and [`OCamlDescriber`](derive@OCamlDescriber).
+    See [Part 8](crate::user_guides::part8_binding_generation).
 *   **Conversion Methods:**
     *   **From OCaml to Rust:** Once the [`FromOCaml<T>`](FromOCaml) trait is implemented via the derive macro,
         an `OCaml<YourRecordMarker>` (where `YourRecordMarker` is the Rust marker type for the OCaml

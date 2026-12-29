@@ -1,5 +1,5 @@
 (rule
- (targets libcallable_rust.a dllcallable_rust.so round_trip_bindings.ml)
+ (targets libcallable_rust.a dllcallable_rust.so round_trip_bindings.ml round_trip_bindings.mli)
  (deps
   (source_tree src)
   dune-Cargo.toml
@@ -26,6 +26,7 @@
        cp target/debug/libcallable_rust.dylib ./dllcallable_rust.so")
     (run cp target/debug/libcallable_rust.a ./libcallable_rust.a)
     (with-stdout-to round_trip_bindings.ml (run target/debug/generate_round_trip))
+    (with-stdout-to round_trip_bindings.mli (run target/debug/generate_round_trip --interface))
    ))))
 
 (library

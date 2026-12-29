@@ -132,6 +132,10 @@ fn main() -> Result<(), Error> {
 }
 ```
 
+Use `#[derive(OCamlType)]` on a Rust type to derive both conversions, its default
+OCaml mapping and its type description. Call `root.render_interface()?` to generate
+the matching `.mli` file.
+
 The [binding generation guide](docs/part8-binding-generation.md) and
 [runnable example](docs/examples/binding_generation/) show how to generate the
 OCaml types as well and build the resulting module with Dune.

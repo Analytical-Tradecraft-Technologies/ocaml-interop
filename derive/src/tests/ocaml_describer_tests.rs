@@ -1,8 +1,7 @@
 // Copyright (c) Viable Systems and TezEdge Contributors
 // SPDX-License-Identifier: MIT
 
-//! Only the errors. What is generated is tested in the `ocaml-interop-bindgen` crate, together
-//! with the OCaml code for it.
+//! Derive validation and composition. The `ocaml-interop-bindgen` crate tests the OCaml output.
 
 use crate::{
     from_ocaml,
@@ -25,10 +24,9 @@ fn test_ocaml_describer_transparent_rejects_non_newtype() {
             value: i32,
         }
     };
-    assert_error(
-        expand_ocaml_describer(input),
-        "single-field tuple structs only",
-    );
+    let message = "single-field tuple structs only";
+    assert_error(expand_ocaml_describer(input.clone()), message);
+    assert_error(crate::expand_ocaml_type(input), message);
 }
 
 #[test]
@@ -153,4 +151,24 @@ fn test_ocaml_describer_rejects_names_that_are_not_constructors() {
         struct Año(i64);
     };
     assert!(expand_ocaml_describer(input).is_ok());
+}
+
+#[test]
+fn test_ocaml_type_derives_everything() {
+    let input = quote! {
+        #[ocaml(as_ = "OCamlPerson")]
+        struct Person {
+            name: String,
+        }
+    };
+    let expected = [
+        to_ocaml::codegen::expand_to_ocaml(input.clone()).unwrap(),
+        from_ocaml::codegen::expand_from_ocaml(input.clone()).unwrap(),
+        expand_default_ocaml_mapping(input.clone()).unwrap(),
+        expand_ocaml_describer(input.clone()).unwrap(),
+    ];
+    assert_eq!(
+        crate::expand_ocaml_type(input).unwrap().to_string(),
+        quote! { #(#expected)* }.to_string()
+    );
 }
