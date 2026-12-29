@@ -177,33 +177,16 @@ fn test_polymorphic_enum_with_enum_kind() {
         _ => panic!("Expected enum type"),
     }
 
-    // Now check that it expands correctly
-    let actual_impl_result = expand_to_ocaml(input_enum);
-    assert!(
-        actual_impl_result.is_ok(),
-        "expand_to_ocaml failed for polymorphic enum: {:?}",
-        actual_impl_result.err().map(|e| e.to_string())
-    );
-
-    // Extract the implementation
-    let actual_impl = actual_impl_result.unwrap();
-
-    // Check that it contains the key parts we expect
-    let actual_impl_str = actual_impl.to_string();
-    assert!(
-        actual_impl_str.contains("unsafe impl :: ocaml_interop :: ToOCaml < MyPolyEnum >"),
-        "Should generate ToOCaml impl"
-    );
-    assert!(
-        actual_impl_str.contains("MyPolyEnum :: Unit =>"),
-        "Should handle Unit variant"
-    );
-    assert!(
-        actual_impl_str.contains("MyPolyEnum :: WithPayload ("),
-        "Should handle WithPayload variant"
-    );
-    assert!(
-        actual_impl_str.contains("caml_hash_variant"),
-        "Should use caml_hash_variant for polymorphic variants"
+    let expanded = expand_to_ocaml(input_enum)
+        .expect("polymorphic enum should expand")
+        .to_string();
+    crate::tests::expected::assert_contains_all(
+        &expanded,
+        &[
+            "unsafe impl :: ocaml_interop :: ToOCaml < MyPolyEnum >",
+            "MyPolyEnum :: Unit =>",
+            "MyPolyEnum :: WithPayload (",
+            "internal :: hash_variant",
+        ],
     );
 }

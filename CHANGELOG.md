@@ -291,6 +291,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and flat float records as `ValueRepr::Float`. Matches on `ValueRepr` now
   need a wildcard arm because the enum is non-exhaustive.
 
+- Derive macros compute polymorphic variant tags at compile time. Rust now
+  warns when two unit cases or two payload cases in `#[derive(FromOCaml)]`
+  have the same tag value.
 - `OCamlDescriber::describe() -> TypeExpr` replaces `ocaml_type_name() -> String`.
   For an existing OCaml type, return `TypeExpr::named("Module.t")`.
 - `DefaultOCamlMapping::OCamlType` now requires `'static`. Map a borrowing

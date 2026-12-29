@@ -302,6 +302,30 @@ pub mod internal {
     use std::sync::atomic::{AtomicPtr, Ordering};
     pub use std::vec;
 
+    /// The tagged integer that OCaml's `caml_hash_variant` gives a polymorphic variant.
+    /// Derive macros evaluate this at compile time. The binding generator uses it
+    /// without linking to the OCaml runtime.
+    pub const fn hash_variant(name: &str) -> super::RawOCaml {
+        let name = name.as_bytes();
+        let mut hash = 0isize;
+        // Widen each unsigned byte in a const context, where From is unavailable.
+        let mut byte = [0; std::mem::size_of::<isize>()];
+        let mut i = 0;
+        while i < name.len() && name[i] != 0 {
+            byte[0] = name[i];
+            hash = hash
+                .wrapping_mul(223)
+                .wrapping_add(isize::from_le_bytes(byte));
+            i += 1;
+        }
+
+        // OCaml uses a signed 31-bit hash on both 32- and 64-bit targets.
+        // Add the integer tag bit, then sign-extend the resulting 32 bits.
+        let tagged = (hash << 1) | 1;
+        let shift = isize::BITS - 32;
+        (tagged << shift) >> shift
+    }
+
     // To bypass ocaml_sys::int_val unsafe declaration
     pub fn int_val(val: super::RawOCaml) -> isize {
         unsafe { ocaml_sys::int_val(val) }
