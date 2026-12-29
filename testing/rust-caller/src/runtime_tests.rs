@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{twice, with_domain_lock};
-use ocaml_interop::{BoxRoot, OCaml, OCamlInt, ToOCaml};
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use ocaml_interop::{BoxRoot, OCaml, OCamlList, ToOCaml};
+use std::panic::catch_unwind;
 
 #[test]
 fn test_domain_lock_is_released_after_panic() {
@@ -12,20 +12,31 @@ fn test_domain_lock_is_released_after_panic() {
 }
 
 #[test]
-fn test_roots_need_the_domain_lock() {
+fn test_immediate_values_are_rooted_without_the_domain_lock() {
     with_domain_lock(|cr| {
-        let mut root: BoxRoot<OCamlInt> = 1i64.to_boxroot(cr);
-        cr.releasing_runtime(|| {
-            let result = catch_unwind(|| {
-                BoxRoot::new(OCaml::of_i32(2));
-            });
-            assert!(result.is_err());
-
-            let result = catch_unwind(AssertUnwindSafe(|| {
-                root.keep(OCaml::of_i32(2));
-            }));
-            assert!(result.is_err());
+        let mut list: BoxRoot<OCamlList<String>> = vec!["a".to_owned()].to_boxroot(cr);
+        let (nil, number) = cr.releasing_runtime(|| {
+            // Replacing the heap value releases its root without the lock.
+            list.keep(OCaml::empty_list());
+            let nil: BoxRoot<OCamlList<String>> = OCaml::empty_list().root();
+            (nil, OCaml::of_i32(2).root())
         });
-        assert_eq!(root.to_rust::<i64>(cr), 1);
+        assert!(cr.get(&list).is_empty());
+        assert!(cr.get(&nil).is_empty());
+        assert_eq!(number.to_rust::<i64>(cr), 2);
+    });
+}
+
+#[test]
+fn test_roots_change_between_immediate_and_heap_values() {
+    with_domain_lock(|cr| {
+        let mut root: BoxRoot<Option<String>> = OCaml::none().root();
+        for n in 0..20 {
+            // Exercise both transitions and consecutive values of each kind.
+            let text = (n % 4 < 2).then(|| format!("text {n}"));
+            let kept = root.keep(text.to_ocaml(cr));
+            crate::ocaml::gc_compact(cr, ());
+            assert_eq!(kept.to_rust::<Option<String>>(cr), text);
+        }
     });
 }

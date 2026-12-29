@@ -6,22 +6,50 @@ use std::{marker::PhantomData, ops::Deref, ptr::NonNull};
 use crate::{
     c_ffi::{
         boxroot, boxroot_create, boxroot_delete, boxroot_error_string, boxroot_modify,
-        boxroot_status, boxroot_status_code, bxr_private, value, BOXROOT_RUNNING,
+        boxroot_status, boxroot_status_code, bxr_private, BOXROOT_RUNNING,
     },
     memory::OCamlCell,
+    mlvalues::{is_long, RawOCaml},
     OCaml, OCamlRef, OCamlRuntime,
 };
 
 /// `BoxRoot<T>` is a container for a rooted [`OCaml`]`<T>` value.
 ///
-/// [`BoxRoot::new`] and [`BoxRoot::keep`] panic if the calling thread does
-/// not hold the domain lock, even for immediate values such as [`OCaml::of_i32`].
+/// Immediate values such as integers stay inline and need no domain lock.
+/// Creating or updating a root for a heap value requires the domain lock.
 /// Dropping a root does not require the lock.
 pub struct BoxRoot<T: 'static> {
-    /// The root that Boxroot allocated, which this value owns and deletes on
-    /// drop. Never null: a null result from `boxroot_create` panics instead.
-    boxroot: NonNull<bxr_private>,
+    slot: Slot,
     _marker: PhantomData<T>,
+}
+
+enum Slot {
+    Immediate(RawOCaml),
+    Rooted(NonNull<bxr_private>),
+}
+
+impl Slot {
+    fn new(raw: RawOCaml) -> Self {
+        if is_long(raw) {
+            return Self::Immediate(raw);
+        }
+        match NonNull::new(unsafe { boxroot_create(raw) }) {
+            Some(boxroot) => Self::Rooted(boxroot),
+            None => boxroot_fail(),
+        }
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        if let Self::Rooted(boxroot) = self {
+            // Teardown frees all pools. A root that outlives the runtime
+            // must not write into the freed slot.
+            if boxroot_running() {
+                unsafe { boxroot_delete(boxroot.as_ptr()) }
+            }
+        }
+    }
 }
 
 fn boxroot_fail() -> ! {
@@ -44,67 +72,40 @@ fn boxroot_running() -> bool {
 
 impl<T> BoxRoot<T> {
     /// Creates a new root from an [`OCaml`]`<T>` value.
+    ///
+    /// # Panics
+    ///
+    /// Panics if Boxroot cannot allocate a root for a heap value.
     pub fn new(val: OCaml<T>) -> BoxRoot<T> {
-        if let Some(boxroot) = NonNull::new(unsafe { boxroot_create(val.raw) }) {
-            BoxRoot {
-                boxroot,
-                _marker: PhantomData,
-            }
-        } else {
-            boxroot_fail();
+        BoxRoot {
+            slot: Slot::new(val.raw),
+            _marker: PhantomData,
         }
-    }
-
-    /// The cell that holds the rooted value, which Boxroot updates when the
-    /// GC moves the value.
-    ///
-    /// This is what boxroot.h's inline `boxroot_get_ref` returns: a root is a
-    /// pointer to its cell (`return (value *)r;`). Reading the cell here
-    /// rather than calling the C, as `ocaml-boxroot-sys` also does, avoids a
-    /// call for every read of a root, which is why `c/generate-bindings.sh`
-    /// does not declare `boxroot_get` or `boxroot_get_ref`.
-    ///
-    /// The pointer is valid until the root is modified or deleted, and the
-    /// cell may only be read while holding the domain lock.
-    fn cell(&self) -> *const value {
-        self.boxroot.as_ptr().cast_const().cast::<value>()
     }
 
     /// Gets the value stored in this root as an [`OCaml`]`<T>`.
     pub fn get<'a>(&self, cr: &'a OCamlRuntime) -> OCaml<'a, T> {
-        // SAFETY: `cr` shows that this thread holds the domain lock, and the
-        // root is live, so its cell holds a valid value.
-        unsafe { OCaml::new(cr, *self.cell()) }
+        cr.get(self)
     }
 
     /// Roots the OCaml value `val`, returning an [`OCamlRef`]`<T>`.
     ///
     /// # Panics
     ///
-    /// As with [`BoxRoot::new`], the calling thread must hold the domain lock
-    /// and allocating a replacement root must succeed.
+    /// Panics if Boxroot cannot allocate or update a root for a heap value.
     pub fn keep<'tmp>(&'tmp mut self, val: OCaml<T>) -> OCamlRef<'tmp, T> {
-        // `boxroot_modify` may move the value to a new root, and updates the
-        // root through this pointer. `NonNull<bxr_private>` has the layout of
-        // the C `boxroot` pointer, and the C never stores null there.
-        let root = std::ptr::from_mut(&mut self.boxroot).cast::<boxroot>();
-        unsafe {
-            if !boxroot_modify(root, val.raw) {
-                boxroot_fail();
+        match &mut self.slot {
+            Slot::Rooted(boxroot) if !is_long(val.raw) => {
+                // When Boxroot relocates a slot it updates the non-null
+                // pointer in place. NonNull has the C pointer's layout.
+                let root = std::ptr::from_mut(boxroot).cast::<boxroot>();
+                if !unsafe { boxroot_modify(root, val.raw) } {
+                    boxroot_fail();
+                }
             }
-            &*(self.cell().cast::<OCamlCell<T>>())
+            slot => *slot = Slot::new(val.raw),
         }
-    }
-}
-
-impl<T> Drop for BoxRoot<T> {
-    fn drop(&mut self) {
-        // Tearing Boxroot down frees every pool, including the slot this root
-        // occupies, so a root that outlives the teardown has nothing left to
-        // release. Deleting it would write into freed memory.
-        if boxroot_running() {
-            unsafe { boxroot_delete(self.boxroot.as_ptr()) }
-        }
+        self
     }
 }
 
@@ -112,7 +113,15 @@ impl<T> Deref for BoxRoot<T> {
     type Target = OCamlCell<T>;
 
     fn deref(&self) -> OCamlRef<'_, T> {
-        unsafe { &*(self.cell().cast::<OCamlCell<T>>()) }
+        let raw = match &self.slot {
+            Slot::Immediate(raw) => raw,
+            // As in boxroot.h's inline boxroot_get_ref, a root points to
+            // the cell that the GC updates when it moves the value.
+            Slot::Rooted(boxroot) => boxroot.as_ptr().cast_const().cast::<RawOCaml>(),
+        };
+        // SAFETY: Both cells stay valid until this borrow ends. Reading
+        // the value of a heap root still requires the domain lock.
+        unsafe { OCamlCell::create_ref(raw) }
     }
 }
 

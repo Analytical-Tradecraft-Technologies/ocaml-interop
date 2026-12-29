@@ -13,12 +13,12 @@ A thorough understanding of these core types is essential for the effective util
     -   Instances of this type are generally ephemeral and should be regarded as potentially invalid
         subsequent to any invocation into the OCaml runtime, unless explicitly rooted.
 
--   **[`BoxRoot<T>`](BoxRoot):** A smart pointer that "roots" an OCaml value, thereby ensuring that the OCaml
-    GC does not deallocate or move it while the [`BoxRoot<T>`](BoxRoot) instance persists.
-    -   It adheres to the RAII (Resource Acquisition Is Initialization) principle: the OCaml value
-        is automatically unrooted when the [`BoxRoot<T>`](BoxRoot) instance is dropped.
-    -   This mechanism is crucial for safely retaining OCaml values across multiple operations or
-        Rust scopes.
+-   **[`BoxRoot<T>`](BoxRoot)** keeps an OCaml value available across allocations.
+    -   Immediate values such as integers and the empty list are stored inline.
+        Creating or replacing an immediate value needs no domain lock.
+    -   For a heap value, Boxroot allocates a root while the caller holds the domain lock.
+        The GC updates the root when it moves the value. Dropping the `BoxRoot` releases
+        the root even if the caller has released the lock.
     -   Instances are created by:
         - Calling [`.to_boxroot(cr)`](ToOCaml::to_boxroot) on a Rust value (e.g., `rust_value.to_boxroot(cr)`), which
           converts it to an OCaml value and roots it.
