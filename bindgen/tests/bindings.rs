@@ -1087,6 +1087,33 @@ mod names {
     pub fn draw(_cr: &mut OCamlRuntime, _people: OCaml<OCamlUniformArray<Person>>) {}
 
     #[test]
+    fn test_only_the_first_type_declaration_hides_a_builtin() {
+        // The function named `result` does not hide the built-in type of the same name.
+        let code = render(|root| {
+            root.external_as("result", signature!(check))
+                .ty::<TestResult>()
+                .external(signature!(check));
+        });
+        assert_eq!(
+            code,
+            r#"external result : (string, string) result -> unit = "check"
+external check : (string, string) result -> unit = "check"
+type result = {
+  passed : bool;
+} [@@boxed]
+"#
+        );
+
+        // Order the function before the first declaration so the error identifies the duplicate.
+        let error = render_error(|root| {
+            root.ty::<TestResult>()
+                .ty_as::<Person>("result")
+                .external(signature!(check));
+        });
+        assert_error(&error, &["two types", "`result`"]);
+    }
+
+    #[test]
     fn test_order_with_builtin_types() {
         // The array is not a `Base.Uniform_array.t`, so it doesn't matter that the module hides it
         let code = render(|root| {

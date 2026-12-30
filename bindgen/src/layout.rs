@@ -680,6 +680,21 @@ fn sort_by_dependencies(
                 .collect()
         })
         .collect::<Vec<Vec<_>>>();
+
+    // Index the first declaration that hides each outer name. Externals are in a
+    // separate namespace and cannot hide a type or module.
+    let mut shadowing_nodes = HashMap::new();
+    for (index, node) in nodes.iter().enumerate() {
+        let name = match node {
+            Node::Type(id) => OuterName::Type(&types[id].decl.name),
+            Node::Module { name, .. } => OuterName::Module(name),
+            Node::External { .. } => continue,
+        };
+        shadowing_nodes.entry(name).or_insert(index);
+    }
+    if shadowing_nodes.is_empty() {
+        return Sorter::sort(dependencies);
+    }
     let groups = Sorter::sort(dependencies.clone());
 
     // What uses something of an outer module has to be before what hides it. If that is not possible,
@@ -689,11 +704,7 @@ fn sort_by_dependencies(
             .iter()
             .flat_map(|ty| outer_names(ty, path, types))
         {
-            let hidden_by = nodes.iter().position(|node| match (node, &name) {
-                (Node::Type(id), OuterName::Type(name)) => types[id].decl.name == *name,
-                (Node::Module { name, .. }, OuterName::Module(module)) => name == module,
-                _ => false,
-            });
+            let hidden_by = shadowing_nodes.get(&name).copied();
             if let Some(hidden_by) = hidden_by.filter(|other| *other != index) {
                 dependencies[hidden_by].push(index);
             }
@@ -723,6 +734,7 @@ fn node_of_type(
 }
 
 /// How something that is declared outside of a module is found from it
+#[derive(PartialEq, Eq, Hash)]
 enum OuterName<'a> {
     Type(&'a str),
     Module(&'a str),
