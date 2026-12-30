@@ -61,6 +61,22 @@ pub(crate) unsafe fn double_flat_field(block: RawOCaml, index: usize) -> f64 {
     flat_field_ptr(block, index).read()
 }
 
+/// Copies a nonempty OCaml `floatarray` into Rust-owned storage.
+///
+/// # Safety
+///
+/// `len` must be positive and `block` must be a live `Double_array_tag` block
+/// with `len` initialized fields. The caller must hold the runtime lock throughout
+/// the copy.
+pub(crate) unsafe fn copy_double_array(block: RawOCaml, len: usize) -> Vec<f64> {
+    let mut values = Vec::with_capacity(len);
+    // Each OCaml word is one aligned double. The fresh allocation is disjoint
+    // from the OCaml heap and the copy initializes all len elements.
+    core::ptr::copy_nonoverlapping(flat_field_ptr(block, 0), values.as_mut_ptr(), len);
+    values.set_len(len);
+    values
+}
+
 /// Stores `value` unboxed at `index` of a `Double_array_tag` block, like
 /// `Store_double_flat_field`. The fields hold no OCaml values, so no write
 /// barrier is needed.

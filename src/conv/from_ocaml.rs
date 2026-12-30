@@ -3,7 +3,7 @@
 
 use crate::{
     mlvalues::{
-        double::{double_flat_field, double_val},
+        double::{copy_double_array, double_val},
         int32_val, int64_val, tag, OCamlBytes, OCamlFloat, OCamlFloatArray, OCamlInt, OCamlInt32,
         OCamlInt64, OCamlList, OCamlUniformArray,
     },
@@ -200,17 +200,14 @@ unsafe impl FromOCaml<OCamlFloatArray> for Vec<f64> {
     fn from_ocaml(v: OCaml<OCamlFloatArray>) -> Self {
         let size = unsafe { v.size() };
 
-        // an empty floatarray doesn't have the double array tag, but otherwise
-        // we always expect an unboxed float array.
-        if size > 0 {
-            assert_eq!(v.tag_value(), tag::DOUBLE_ARRAY)
-        };
-
-        let mut vec = Vec::with_capacity(size);
-        for i in 0..size {
-            vec.push(unsafe { double_flat_field(v.raw(), i) });
+        // An empty floatarray has no payload and lacks the double array tag.
+        if size == 0 {
+            return Vec::new();
         }
-        vec
+        assert_eq!(v.tag_value(), tag::DOUBLE_ARRAY);
+
+        // The runtime lock keeps the block in place throughout the copy.
+        unsafe { copy_double_array(v.raw(), size) }
     }
 }
 
