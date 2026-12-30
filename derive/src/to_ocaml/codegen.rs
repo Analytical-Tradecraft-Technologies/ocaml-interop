@@ -230,9 +230,8 @@ fn codegen_struct_impl(
         create_ocaml_block(fields.len(), 0)
     };
 
-    let container_expr = quote! { #record_var.get_raw() };
     let field_processing_quotes =
-        generate_struct_field_conversions(fields, container_expr, |idx, field_rep| {
+        generate_struct_field_conversions(fields, &record_var, |idx, field_rep| {
             if let Some(ident) = &field_rep.ident {
                 quote! { self.#ident }
             } else {

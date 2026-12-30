@@ -103,7 +103,7 @@ fn is_f64(ty: &syn::Type) -> bool {
 /// the code from [`generate_float_record_flag`] must come before.
 pub fn generate_struct_field_conversions(
     fields: &[FieldRep],
-    container_expr: TokenStream,
+    record: &Ident,
     self_access_pattern: impl Fn(usize, &FieldRep) -> TokenStream,
 ) -> Vec<TokenStream> {
     let flag = float_record_flag();
@@ -114,25 +114,32 @@ pub fn generate_struct_field_conversions(
         .map(|(idx, field_rep)| {
             let field_access = self_access_pattern(idx, field_rep);
 
-            let Some(ident) = &field_rep.ident else {
-                return generate_field_conversion_and_storage(
-                    field_rep,
-                    field_access,
-                    &Ident::new(&format!("field_{idx}_ocaml"), field_rep.span),
-                    container_expr.clone(),
-                    idx,
-                );
+            let var_name = match &field_rep.ident {
+                Some(ident) => format_ident!("field_{}_ocaml", ident, span = field_rep.span),
+                None => Ident::new(&format!("field_{idx}_ocaml"), field_rep.span),
             };
+            let ordinary = generate_field_conversion_and_storage(
+                field_rep,
+                field_access.clone(),
+                &var_name,
+                quote! { #record.get_raw() },
+                idx,
+            );
+            if field_rep.ident.is_none() {
+                return ordinary;
+            }
 
-            let var_name = format_ident!("field_{}_ocaml", ident, span = field_rep.span);
             let ocaml_type = get_ocaml_type(field_rep, TypeDirection::ToOCaml);
 
             quote! {
-                let #var_name: ::ocaml_interop::OCaml<#ocaml_type> = #field_access.to_ocaml(cr);
-                unsafe {
-                    ::ocaml_interop::internal::store_record_field(
-                        #container_expr, #idx, #var_name.raw(), #flag
-                    );
+                if #flag {
+                    unsafe {
+                        #field_access.__ocaml_interop_store_float_record_field(
+                            cr, &#record, #idx, ::core::marker::PhantomData::<#ocaml_type>,
+                        );
+                    }
+                } else {
+                    #ordinary
                 }
             }
         })

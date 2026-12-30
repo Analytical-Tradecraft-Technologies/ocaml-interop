@@ -565,6 +565,28 @@ mod generic_transparent_types {
         width: Feet,
     }
 
+    // A built-in Rust float can have a custom conversion to an OCaml float alias.
+    unsafe impl ToOCaml<Feet> for f64 {
+        fn to_ocaml<'a>(&self, cr: &'a mut OCamlRuntime) -> OCaml<'a, Feet> {
+            gc_compact(cr, ());
+            Feet(*self / 12.0).to_ocaml(cr)
+        }
+    }
+
+    // The derive should work without importing the ToOCaml trait.
+    mod inches {
+        use super::{Feet, Road};
+
+        #[derive(ocaml_interop::ToOCaml)]
+        #[ocaml(as_ = "Road")]
+        pub(super) struct RoadInInches {
+            #[ocaml(as_ = "Feet")]
+            pub length: f64,
+            #[ocaml(as_ = "Feet")]
+            pub width: f64,
+        }
+    }
+
     #[derive(ToOCaml)]
     #[ocaml(as_ = "Road")]
     struct RoadRef<'a> {
@@ -679,7 +701,15 @@ mod generic_transparent_types {
                 length: &road.length,
                 width: FeetRef(&2.5),
             };
-            for root in [road.to_boxroot(cr), road_ref.to_boxroot(cr)] {
+            let inches = inches::RoadInInches {
+                length: 18.0,
+                width: 30.0,
+            };
+            for root in [
+                road.to_boxroot(cr),
+                road_ref.to_boxroot(cr),
+                inches.to_boxroot(cr),
+            ] {
                 assert_eq!(root.to_rust::<Road>(cr), road);
                 check_float_pair(cr, &root);
             }

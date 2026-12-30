@@ -36,11 +36,17 @@ fn record_body(names: &[&str], types: &[TokenStream]) -> TokenStream {
             let field = format_ident!("{name}");
             let value = format_ident!("field_{name}_ocaml");
             quote! {
-                let #value: ::ocaml_interop::OCaml<#ty> = self.#field.to_ocaml(cr);
-                unsafe {
-                    ::ocaml_interop::internal::store_record_field(
-                        record_root.get_raw(), #index, #value.raw(), is_float_record
-                    );
+                if is_float_record {
+                    unsafe {
+                        self.#field.__ocaml_interop_store_float_record_field(
+                            cr, &record_root, #index, ::core::marker::PhantomData::<#ty>,
+                        );
+                    }
+                } else {
+                    let #value: ::ocaml_interop::OCaml<#ty> = self.#field.to_ocaml(cr);
+                    unsafe {
+                        ::ocaml_interop::internal::store_field(record_root.get_raw(), #index, #value.raw());
+                    }
                 }
             }
         });

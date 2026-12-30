@@ -242,7 +242,7 @@ pub mod direction {
 /// # Safety
 ///
 /// `is_float_record` must be true only if all the fields are of type `float`.
-/// Every field must be set with [`store_record_field`] before the record is used.
+/// Every field must be initialized according to that layout before the record is used.
 #[inline]
 pub unsafe fn alloc_record(
     cr: &mut OCamlRuntime,
