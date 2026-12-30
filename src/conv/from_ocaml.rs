@@ -31,6 +31,20 @@ use crate::{
 pub unsafe trait FromOCaml<T> {
     /// Convert from OCaml value.
     fn from_ocaml(v: OCaml<T>) -> Self;
+
+    /// Read a flat field using this conversion. A custom converter may need a
+    /// real OCaml value, so the default boxes the double without triggering GC.
+    ///
+    /// # Safety
+    ///
+    /// `record` must be a flat float record with a field of OCaml type `T` at `index`.
+    #[doc(hidden)]
+    unsafe fn from_ocaml_float_record_field<R>(record: OCaml<R>, index: usize) -> Self
+    where
+        Self: Sized,
+    {
+        Self::from_ocaml(unsafe { crate::record::boxed_float_record_field(record, index) })
+    }
 }
 
 unsafe impl FromOCaml<()> for () {
@@ -87,6 +101,11 @@ unsafe impl FromOCaml<bool> for bool {
 unsafe impl FromOCaml<OCamlFloat> for f64 {
     fn from_ocaml(v: OCaml<OCamlFloat>) -> Self {
         unsafe { double_val(v.raw()) }
+    }
+
+    // Rust resolves type aliases here, regardless of their spelling in the derive.
+    unsafe fn from_ocaml_float_record_field<R>(record: OCaml<R>, index: usize) -> Self {
+        unsafe { crate::record::float_record_field(record, index) }
     }
 }
 

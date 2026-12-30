@@ -73,30 +73,17 @@ pub fn generate_struct_field_extractions(
                 return quote! { let #var_name = #field_value; };
             }
 
-            // Reading an `f64` directly is only an optimization, but it covers almost
-            // every float record.
-            let float_field_value = if is_f64(&field_rep.ty) {
-                quote! {
-                    ::ocaml_interop::internal::float_record_field(#ocaml_value_expr, #idx_lit)
-                }
-            } else {
-                quote! {
-                    ::ocaml_interop::internal::boxed_float_record_field::<_, #ocaml_type>(
-                        #ocaml_value_expr,
-                        #idx_lit
-                    ).to_rust()
-                }
-            };
-
             quote! {
-                let #var_name = if #flag { #float_field_value } else { #field_value };
+                let #var_name = if #flag {
+                    ::ocaml_interop::FromOCaml::<#ocaml_type>::from_ocaml_float_record_field(
+                        #ocaml_value_expr, #idx_lit
+                    )
+                } else {
+                    #field_value
+                };
             }
         })
         .collect()
-}
-
-fn is_f64(ty: &syn::Type) -> bool {
-    matches!(ty, syn::Type::Path(path) if path.qself.is_none() && path.path.is_ident("f64"))
 }
 
 /// Generates the conversion of the fields of a struct. For structs with named fields,

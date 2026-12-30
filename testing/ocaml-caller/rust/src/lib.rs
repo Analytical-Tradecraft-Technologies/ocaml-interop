@@ -890,6 +890,20 @@ pub fn rust_bytecode_sum5(
 // check is required and compares this copy with the core.
 ocaml_interop::version_check!(callable_rust);
 
+type Distance = f64;
+
+#[derive(FromOCaml)]
+struct AliasedDistances {
+    first: Distance,
+    second: std::primitive::f64,
+}
+
+#[ocaml_interop::export(noalloc)]
+pub fn rust_total_aliased_distances(_cr: &OCamlRuntime, distances: OCaml<AliasedDistances>) -> f64 {
+    let distances: AliasedDistances = distances.to_rust();
+    distances.first + distances.second
+}
+
 /// A type that needs an OCaml `float` for its conversion, unlike `f64`.
 struct Meters(f64);
 
