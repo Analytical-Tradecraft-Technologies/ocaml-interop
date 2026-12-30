@@ -93,8 +93,8 @@ mod tests {
         }
     }
 
-    /// Expected reads for a pair of fields that each need a boxed value.
-    fn assert_boxed_record(
+    /// Expected reads for a record with two named fields.
+    fn assert_record(
         input: TokenStream,
         generics: TokenStream,
         ty: TokenStream,
@@ -111,12 +111,12 @@ mod tests {
                     unsafe {
                         #flag
                         let rust_field_0 = if is_float_record {
-                            ::ocaml_interop::internal::boxed_float_record_field::<_, #first>(v, 0).to_rust()
+                            ::ocaml_interop::FromOCaml::<#first>::from_ocaml_float_record_field(v, 0)
                         } else {
                             v.field::<#first>(0).to_rust()
                         };
                         let rust_field_1 = if is_float_record {
-                            ::ocaml_interop::internal::boxed_float_record_field::<_, #second>(v, 1).to_rust()
+                            ::ocaml_interop::FromOCaml::<#second>::from_ocaml_float_record_field(v, 1)
                         } else {
                             v.field::<#second>(1).to_rust()
                         };
@@ -262,38 +262,14 @@ mod tests {
             quote! { <f64 as :: ocaml_interop :: DefaultOCamlMapping>::OCamlType },
             quote! { <f64 as :: ocaml_interop :: DefaultOCamlMapping>::OCamlType },
         ];
-        let are_floats = are_floats(&types);
-        let flag = float_record_flag(&are_floats);
-        let expected = quote! {
-            unsafe impl :: ocaml_interop :: FromOCaml < Point > for Point {
-                fn from_ocaml(v: :: ocaml_interop :: OCaml < Point >) -> Self {
-                    unsafe {
-                        #flag
-                        let rust_field_0 = if is_float_record {
-                            ::ocaml_interop::internal::float_record_field(v, 0)
-                        } else {
-                            v.field::< <f64 as :: ocaml_interop :: DefaultOCamlMapping>::OCamlType >(0).to_rust()
-                        };
-                        let rust_field_1 = if is_float_record {
-                            ::ocaml_interop::internal::float_record_field(v, 1)
-                        } else {
-                            v.field::< <f64 as :: ocaml_interop :: DefaultOCamlMapping>::OCamlType >(1).to_rust()
-                        };
-                        Self {
-                            x: rust_field_0,
-                            y: rust_field_1
-                        }
-                    }
-                }
-            }
-
-            impl ::ocaml_interop::internal::KnownRecord<::ocaml_interop::internal::direction::FromOCaml> for Point {
-                const IS_FLOAT_RECORD: bool = #are_floats;
-            }
-        };
-
-        let actual = expand_from_ocaml(input).unwrap();
-        assert_eq!(actual.to_string(), expected.to_string());
+        assert_record(
+            input,
+            quote! {},
+            quote! { Point },
+            quote! {},
+            &types,
+            quote! { Self { x: rust_field_0, y: rust_field_1 } },
+        );
     }
 
     #[test]
@@ -352,7 +328,7 @@ mod tests {
             quote! { OCamlInt },
             quote! { <String as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
         ];
-        assert_boxed_record(
+        assert_record(
             input,
             quote! {},
             quote! { CustomType },
@@ -558,7 +534,7 @@ mod tests {
             quote! { <&'a str as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
             quote! { <i32 as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
         ];
-        assert_boxed_record(
+        assert_record(
             input,
             quote! { <'a> },
             quote! { Reference<'a> },
@@ -585,7 +561,7 @@ mod tests {
             quote! { <T as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
             quote! { <U as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
         ];
-        assert_boxed_record(
+        assert_record(
             input,
             quote! { <T, U> },
             quote! { GenericData<T, U> },
@@ -608,7 +584,7 @@ mod tests {
             quote! { <Vec<Option<T> > as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
             quote! { <usize as ::ocaml_interop::DefaultOCamlMapping>::OCamlType },
         ];
-        assert_boxed_record(
+        assert_record(
             input,
             quote! { <T> },
             quote! { Container<T> },

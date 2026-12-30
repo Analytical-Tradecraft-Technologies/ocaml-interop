@@ -58,6 +58,10 @@ module Rust = struct
 
   type distances = { first : float; second : float }
 
+  external total_aliased_distances : distances -> (float[@unboxed])
+    = "" "rust_total_aliased_distances"
+  [@@noalloc]
+
   external total_distance_noalloc : distances -> (float[@unboxed])
     = "" "rust_total_distance_noalloc"
   [@@noalloc]
@@ -184,6 +188,19 @@ let test_return () =
     (Rust.return_noalloc (-1.5));
   Alcotest.(check (float 0.0)) "Without allocations" 1.5
     (Rust.return_noalloc 1.5)
+
+let test_aliased_distances () =
+  let distances = { Rust.first = 1.25; second = -2.75 } in
+  let before = Gc.allocated_bytes () in
+  for _ = 1 to 1_024 do
+    if Rust.total_aliased_distances distances <> -1.5 then
+      Alcotest.fail "Wrong sum of aliased floats"
+  done;
+  let allocated = Gc.allocated_bytes () -. before in
+  (* Allow for the counters themselves. Boxing even one field per call
+     would allocate 16 KiB on a 64-bit runtime. *)
+  if allocated >= 4096. then
+    Alcotest.failf "Reading aliased float fields allocated %.0f bytes" allocated
 
 let test_total_distance_noalloc () =
   (* Converting the fields allocates in the major heap, which must not have any
@@ -629,6 +646,7 @@ let () =
           test_case "Rust.twice_unboxed_float" `Quick test_twice_unboxed_float;
           test_case "Unboxed float addition" `Quick test_add_unboxed_floats_noalloc;
           test_case "Early returns" `Quick test_return;
+          test_case "Aliased float fields" `Quick test_aliased_distances;
           test_case "Custom float record conversion" `Quick test_total_distance_noalloc;
           test_case "Mixed closure arguments" `Quick
             test_call_ocaml_closures_with_mixed_arguments;

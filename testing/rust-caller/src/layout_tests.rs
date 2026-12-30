@@ -152,6 +152,28 @@ ocaml! {
     fn gc_compact(unit: ());
 }
 
+// A custom conversion can target f64 even when it changes the value.
+unsafe impl FromOCaml<Height> for f64 {
+    fn from_ocaml(v: OCaml<Height>) -> Self {
+        v.to_rust::<Height>().0 * 100.0
+    }
+}
+
+#[derive(FromOCaml)]
+#[ocaml(as_ = "SingleFloatRecord")]
+struct HeightInCentimeters {
+    #[ocaml(as_ = "Height")]
+    value: f64,
+}
+
+#[test]
+fn test_float_record_respects_custom_conversion_to_f64() {
+    with_domain_lock(|cr| {
+        let height: HeightInCentimeters = make_single_float_record(cr, 1.25).to_rust(cr);
+        assert_eq!(height.value, 125.0);
+    });
+}
+
 #[test]
 fn test_float_record_conversion() {
     with_domain_lock(|cr| {
