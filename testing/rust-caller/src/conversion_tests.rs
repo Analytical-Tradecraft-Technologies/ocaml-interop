@@ -33,6 +33,27 @@ fn test_slices() {
 }
 
 #[test]
+fn floatarray_copy_preserves_bits_and_owns_its_storage() {
+    let mut floats: Vec<f64> = (0..4096).map(f64::from).collect();
+    floats[0] = -0.0;
+    floats[1] = f64::from_bits(0x7ff8_0000_0000_0042);
+    floats[2] = f64::INFINITY;
+    floats[3] = f64::from_bits(1);
+
+    with_domain_lock(|cr| {
+        let array: OCaml<OCamlFloatArray> = floats.to_ocaml(cr);
+        let mut copy: Vec<f64> = array.to_rust();
+        assert_eq!(copy.len(), floats.len());
+        for (actual, expected) in copy.iter().zip(&floats) {
+            assert_eq!(actual.to_bits(), expected.to_bits());
+        }
+        copy[0] = 1.0;
+        let first = array.to_rust::<Vec<f64>>()[0];
+        assert_eq!(first.to_bits(), floats[0].to_bits());
+    });
+}
+
+#[test]
 fn test_isize() {
     const MAX: isize = isize::MAX >> 1;
     const MIN: isize = isize::MIN >> 1;
