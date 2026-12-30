@@ -1,7 +1,7 @@
 // Copyright (c) Viable Systems and TezEdge Contributors
 // SPDX-License-Identifier: MIT
 
-use core::borrow::Borrow;
+use core::{borrow::Borrow, marker::PhantomData};
 
 use ocaml_sys::caml_alloc_float_array;
 
@@ -46,6 +46,25 @@ pub unsafe trait ToOCaml<T> {
 
     /// Convert to OCaml value.
     fn to_ocaml<'a>(&self, cr: &'a mut OCamlRuntime) -> OCaml<'a, T>;
+
+    /// Store a field of a flat float record. The marker selects the field's
+    /// OCaml type even when this Rust type has several conversions.
+    ///
+    /// # Safety
+    ///
+    /// `record` must root a flat float record with a field of type `T` at
+    /// `index`. The default conversion can allocate, so read the root after it.
+    #[doc(hidden)]
+    unsafe fn __ocaml_interop_store_float_record_field(
+        &self,
+        cr: &mut OCamlRuntime,
+        record: OCamlRef<'_, ()>,
+        index: usize,
+        _: PhantomData<T>,
+    ) {
+        let value = self.to_ocaml(cr);
+        unsafe { crate::record::store_record_field(record.get_raw(), index, value.raw(), true) }
+    }
 
     /// The OCaml value, if this is a reference to one that is already rooted.
     ///
@@ -135,6 +154,17 @@ unsafe impl ToOCaml<OCamlInt64> for i64 {
 unsafe impl ToOCaml<OCamlFloat> for f64 {
     fn to_ocaml<'a>(&self, cr: &'a mut OCamlRuntime) -> OCaml<'a, OCamlFloat> {
         alloc_double(cr, *self)
+    }
+
+    #[inline]
+    unsafe fn __ocaml_interop_store_float_record_field(
+        &self,
+        _cr: &mut OCamlRuntime,
+        record: OCamlRef<'_, ()>,
+        index: usize,
+        _: PhantomData<OCamlFloat>,
+    ) {
+        unsafe { store_double_flat_field(record.get_raw(), index, *self) }
     }
 }
 

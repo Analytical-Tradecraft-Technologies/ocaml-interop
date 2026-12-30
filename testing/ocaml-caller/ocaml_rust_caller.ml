@@ -236,6 +236,20 @@ let test_float_record () =
   Alcotest.(check (pair (float 0.) (float 0.)))
     "Both coordinates doubled" (3.0, -4.5) (doubled.x, doubled.y)
 
+let test_float_record_allocations () =
+  (* Allow one word beyond the record and its header for counter overhead.
+     Even one boxed field would take at least two more words. *)
+  let point = { x = 1.5; y = -2.25 } in
+  let n = 10_000 in
+  let before = Gc.allocated_bytes () in
+  for _ = 1 to n do
+    ignore (Rust.double_point point)
+  done;
+  let bytes = Gc.allocated_bytes () -. before in
+  let words = bytes /. float_of_int (Sys.word_size / 8 * n) in
+  if words > float_of_int (Obj.size (Obj.repr point) + 2) then
+    Alcotest.failf "Allocated %.2f words per point" words
+
 let test_increment_ints_list () =
   let expected = [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10 ] in
   let result = Rust.increment_ints_list [ 0; 1; 2; 3; 4; 5; 6; 7; 8; 9 ] in
@@ -636,6 +650,7 @@ let () =
           test_case "mut and lifetime arguments" `Quick
             test_mut_and_lifetime_args;
           test_case "Float record" `Quick test_float_record;
+          test_case "Float record allocations" `Quick test_float_record_allocations;
           test_case "Rust.string_of_bytes" `Quick test_string_of_bytes;
           test_case "Rust.increment_ints_list" `Quick test_increment_ints_list;
           test_case "Rust.increment_ints_uniform_array" `Quick
