@@ -894,6 +894,18 @@ mod collections_between_fields {
     }
 
     #[test]
+    fn test_nested_tuple_survives_collections() {
+        type Nested = ((String, String), String);
+        with_domain_lock(|cr| {
+            let input = Some((("a", Collecting("b")), Collecting("c")));
+            let root: BoxRoot<Option<Nested>> = input.to_boxroot(cr);
+            gc_compact(cr, ());
+            let expected = Some((("a".to_owned(), "b".to_owned()), "c".to_owned()));
+            assert_eq!(root.to_rust::<Option<Nested>>(cr), expected);
+        });
+    }
+
+    #[test]
     fn test_collections_between_fields() {
         let (a, b, c) = ("a".to_owned(), "b".to_owned(), "c".to_owned());
         let collecting = || (Collecting("a"), Collecting("b"), Collecting("c"));
