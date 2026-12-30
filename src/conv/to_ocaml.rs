@@ -319,18 +319,21 @@ macro_rules! tuple_to_ocaml {
         where
             $($t: ToOCaml<$ot>),+
         {
-            fn to_ocaml<'a>(&self, cr: &'a mut OCamlRuntime) -> OCaml<'a, ($($ot),+)> {
+            fn to_boxroot(&self, cr: &mut OCamlRuntime) -> BoxRoot<($($ot),+)> {
                 let len = $crate::count_fields!($($t)*);
+                // Field conversions can trigger GC. Keep the same root for the caller.
+                let tuple = unsafe { alloc_tuple(cr, len) }.root();
+                $(
+                    unsafe {
+                        let field_val = self.$n.to_ocaml(cr).get_raw();
+                        store_raw_field_at(cr, &tuple, $n, field_val);
+                    }
+                )+
+                tuple
+            }
 
-                    let ocaml_tuple: BoxRoot<($($ot),+)> = BoxRoot::new(unsafe { alloc_tuple(cr, len) });
-                    $(
-                        unsafe {
-                            let field_val = self.$n.to_ocaml(cr).get_raw();
-                            store_raw_field_at(cr, &ocaml_tuple, $n, field_val);
-                        }
-                    )+
-
-                    cr.get(&ocaml_tuple)
+            fn to_ocaml<'a>(&self, cr: &'a mut OCamlRuntime) -> OCaml<'a, ($($ot),+)> {
+                self.to_boxroot(cr).get(cr)
             }
         }
     };
